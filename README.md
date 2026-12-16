@@ -8,8 +8,10 @@ questions using context you choose to share.
 
 [Download OpenHelp](https://openhelp.vibefail.wtf/) or see [GitHub Releases](https://github.com/Sricharan07/openhelp/releases).
 The pilot offers a personal invite on first launch. Choose Continue without
-an invite to use local models or your own providers instead. Pilot installers
-are not publisher-signed or notarized. Verify checksums before installing.
+an invite to use local models or your own providers instead. The current
+[Mac installers](https://github.com/Sricharan07/openhelp/releases/tag/v0.1.0-mac.1)
+are signed and notarized. The Windows pilot is unsigned. Verify checksums
+before installing.
 
 Use local speech recognition and Ollama, or connect your own model and
 transcription providers. The desktop client does not require an OpenHelp account.

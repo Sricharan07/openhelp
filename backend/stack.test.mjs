@@ -27,7 +27,12 @@ test('the pilot serves only versioned website assets alongside the API', () => {
     assert.ok(caddy.includes('/' + name));
   }
   const html = readFileSync(new URL('../downloads/index.html', import.meta.url), 'utf8');
-  for (const asset of ['OpenHelp-mac-arm64.dmg','OpenHelp-mac-x64.dmg','OpenHelp-win-x64.exe','SHA256SUMS.txt']) {
-    assert.ok(html.includes('https://github.com/Sricharan07/openhelp/releases/download/v0.1.0/' + asset));
+  const releases = 'https://github.com/Sricharan07/openhelp/releases/';
+  const signedMac = 'v0.1.0-mac.1';
+  assert.ok(html.includes(releases + 'tag/' + signedMac));
+  for (const asset of ['OpenHelp-mac-arm64.dmg', 'OpenHelp-mac-x64.dmg', 'SHA256SUMS.txt']) {
+    assert.ok(html.includes(releases + 'download/' + signedMac + '/' + asset));
+    assert.ok(!html.includes(releases + 'download/v0.1.0/' + asset));
   }
+  assert.ok(html.includes(releases + 'download/v0.1.0/OpenHelp-win-x64.exe'));
 });
