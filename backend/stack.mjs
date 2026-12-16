@@ -64,7 +64,28 @@ IPAddressDeny=169.254.169.254
 WantedBy=multi-user.target
 `;
 
-const caddyfile = `{
+const downloadsFiles = [
+  'index.html', 'assets/site.css', 'assets/site.js', 'assets/icons.svg', 'assets/alpine.webp',
+  'assets/icon_128x128.png', 'assets/InterVariable.woff2', 'assets/LICENSE.txt', 'assets/lucide-license.txt',
+];
+
+// Only the pilot opts into a downloads page. Serve exact paths, not the
+// entire directory (cfn-init may keep backups beside updated files).
+const downloadsRoute = `  @downloads path / ${downloadsFiles.map(name => '/' + name).join(' ')}
+  handle @downloads {
+    root * /srv/openhelp
+    header {
+      Content-Security-Policy "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+      X-Content-Type-Options nosniff
+      Referrer-Policy no-referrer
+      Cache-Control no-cache
+    }
+    encode gzip
+    file_server
+  }
+`;
+
+const caddyfile = (includeDownloads) => `{
   admin off
   auto_https disable_redirects
   log {
@@ -87,7 +108,9 @@ const caddyfile = `{
   request_body {
     max_size 4MiB
   }
-  reverse_proxy 127.0.0.1:8787
+${includeDownloads ? downloadsRoute : ''}  handle {
+    reverse_proxy 127.0.0.1:8787
+  }
 }
 `;
 
@@ -111,12 +134,23 @@ systemctl enable --now amazon-ssm-agent openhelp
 curl -fsS --retry 12 --retry-delay 2 --retry-connrefused http://127.0.0.1:8787/healthz
 `;
 
-export function template() {
+export function template(downloadsRef) {
+  if (downloadsRef !== undefined && !/^[a-f0-9]{40}$/.test(downloadsRef)) {
+    throw Error('Downloads must be pinned to an OpenHelp commit');
+  }
   const files = {
     '/etc/systemd/system/openhelp.service': { content: service },
     '/etc/systemd/system/openhelp-proxy.service': { content: proxy },
-    '/etc/openhelp/Caddyfile': { content: { 'Fn::Sub': caddyfile } },
+    '/etc/openhelp/Caddyfile': { content: { 'Fn::Sub': caddyfile(!!downloadsRef) } },
   };
+  if (downloadsRef) {
+    for (const name of downloadsFiles) {
+      files['/srv/openhelp/' + name] = {
+        source: 'https://raw.githubusercontent.com/Sricharan07/openhelp/' + downloadsRef + '/downloads/' + name,
+        mode: '000644',
+      };
+    }
+  }
   for (const name of ['server.mjs', 'ledger.mjs', 'admin.mjs', 'providers.mjs', 'package.json', 'package-lock.json']) {
     files['/opt/openhelp/' + name + '.gz'] = {
       encoding: 'base64', content: gzipSync(readFileSync(new URL(name, import.meta.url))).toString('base64'),
@@ -204,7 +238,7 @@ export function template() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const data = JSON.stringify(template());
+  const data = JSON.stringify(template(process.env.OPENHELP_DOWNLOADS_REF));
   if (Buffer.byteLength(data) > 51200) throw Error('Template exceeds CloudFormation inline limit');
   process.stdout.write(data);
 }

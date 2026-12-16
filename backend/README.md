@@ -73,6 +73,15 @@ Initially the firewall permits **no inbound connections**. Using the
 `aws ssm start-session --target "$INSTANCE"`. On the instance check
 `curl -fsS http://127.0.0.1:8787/healthz`. It should return `{"ok":true}`.
 
+The pilot website is opt-in. To serve the static downloads page on the same
+origin, set `OPENHELP_DOWNLOADS_REF` to a full public OpenHelp Git commit
+containing `downloads/` when rendering the stack. The template pins the page
+to that revision. Only publish a page once its referenced GitHub release
+assets exist. For metadata-only updates, reapply the instance metadata with
+`sudo /opt/aws/bin/cfn-init --stack openhelp-pilot --resource Gateway --region us-east-1`,
+verify the installed site files and Caddy config, and restart
+`openhelp-proxy`. This does not require redeploying the API or its database.
+
 ### Enable HTTPS
 
 1. Create a DNS-only A record for the exact new subdomain pointing to the
