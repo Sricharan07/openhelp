@@ -1,0 +1,68 @@
+<img src="assets/icons/png/icon_128x128.png" width="72" height="72" alt="">
+
+# OpenHelp
+
+OpenHelp is a desktop meeting assistant for macOS and Windows. It transcribes
+microphone and system audio, creates searchable meeting notes, and answers
+questions using context you choose to share.
+
+Use local speech recognition and Ollama, or connect your own model and
+transcription providers. The desktop client does not require an OpenHelp account.
+
+## Run from source
+
+Use Node.js 22.6 or newer with npm, stable Rust and Cargo, and Python 3 for
+native dependency builds. Install Xcode Command Line Tools on macOS or Visual
+Studio Build Tools with Desktop development with C++ on Windows.
+
+```sh
+git clone https://github.com/Sricharan07/openhelp.git
+cd openhelp
+npm ci
+npm run build:native
+npm start
+```
+
+The first install downloads Electron and local model assets. Allow several GB
+of free disk space. In Settings, select a transcription engine under Audio
+and a model under AI Providers. Grant microphone and screen recording access
+only for features you use.
+
+## Privacy and integrations
+
+- Get permission from meeting participants before capturing or sharing content.
+- Meeting history is stored in the OpenHelp app data directory. A cloud
+  provider can receive audio, transcripts, images or document excerpts,
+  depending on the selected features. Use local providers for sensitive sessions.
+- The optional [browser companion](openhelp-browser/) can send page content
+  to the desktop client. Review its browser permissions before loading it.
+- The optional managed API and calendar proxy require a separate compatible
+  backend. None is bundled or hosted by this repository. Only set
+  `OPENHELP_API_URL` to a server you trust. See [.env.example](.env.example).
+- Keep API keys, local profiles, recordings and unsanitized logs out of Git
+  and issue reports.
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Type-check and build the React renderer |
+| `npm run typecheck:electron` | Check the main process and preload |
+| `npm run build:electron` | Bundle the Electron code and workers |
+| `npm run test:lib` | Run renderer utility tests |
+| `npm run test:openhelp` | Check the app identity, provider routing and privacy defaults |
+| `npm run test:electron` | Bundle Electron and run the service and audio tests |
+| `npm run app:build` | Package the desktop client locally |
+
+The Windows x64 installer workflow is manual. It produces an unsigned build
+artifact, not a public release.
+
+Use synthetic examples for regression tests. Do not contribute real meeting
+transcripts, profiles, documents, voice samples or credentials.
+
+## License
+
+OpenHelp is licensed under the [Apache License, Version 2.0](LICENSE).
+Third-party libraries, [Inter](src/font/Inter-4.1/LICENSE.txt),
+[provider artwork](src/assets/provider-logos/README.md) and separately
+downloaded models retain their respective terms.

@@ -1,0 +1,77 @@
+name: Build Windows installer (unsigned)
+
+# Produces an unsigned NSIS installer (x64) as a workflow artifact so a Windows
+# machine can be set up without installing Node/Rust/VS Build Tools locally.
+#
+# Unsigned on purpose: there is no Windows code-signing certificate yet, so
+# SmartScreen will show "Windows protected your PC" (More info -> Run anyway).
+# Not published to a GitHub Release; download it from the run's artifacts.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Rust (native module)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install dependencies
+        # Retry once: on windows-latest, postinstall's download-models.js has
+        # failed with "Load model ... failed: system error number 13" (EACCES)
+        # opening a model it had just written, likely a Defender scan holding
+        # the file. resources/models survives `npm ci`, so the retry reuses it.
+        shell: bash
+        run: npm ci || { echo "::warning::npm ci failed; retrying once"; npm ci; }
+
+      - name: Build renderer
+        run: npm run build
+
+      - name: Typecheck Electron main process
+        run: npm run typecheck:electron
+
+      - name: Build Electron main process
+        run: npm run build:electron
+
+      - name: Build Rust native module (win32-x64)
+        run: npm run build:native
+
+      - name: Verify native module artifact
+        shell: bash
+        run: test -f native-module/index.win32-x64-msvc.node
+
+      - name: Ensure sqlite-vec
+        run: node scripts/ensure-sqlite-vec.js
+
+      - name: Verify packaged local assets
+        run: npm run verify:packaged-local-assets
+
+      - name: Package NSIS installer (x64 only)
+        # Overrides package.json's win targets (nsis x64+ia32, portable): the
+        # native module is built for the runner's arch only.
+        run: node scripts/package-app.js --win nsis --x64 --publish never
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: openhelp-windows-x64
+          path: |
+            release/*.exe
+          if-no-files-found: error
+          retention-days: 14
