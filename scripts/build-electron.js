@@ -123,6 +123,7 @@ const buildOptions = {
   },
   define: {
     __OPENHELP_BUILD_ID__: JSON.stringify(buildId),
+    __OPENHELP_PILOT__: JSON.stringify(process.env.OPENHELP_PILOT === '1'),
   },
   logLevel: 'warning',
 };

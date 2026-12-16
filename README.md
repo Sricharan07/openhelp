@@ -6,6 +6,11 @@ OpenHelp is a desktop meeting assistant for macOS and Windows. It transcribes
 microphone and system audio, creates searchable meeting notes, and answers
 questions using context you choose to share.
 
+[Download OpenHelp](https://openhelp.vibefail.wtf/) or see [GitHub Releases](https://github.com/Sricharan07/openhelp/releases).
+The pilot offers a personal invite on first launch. Choose Continue without
+an invite to use local models or your own providers instead. Pilot installers
+are not publisher-signed or notarized. Verify checksums before installing.
+
 Use local speech recognition and Ollama, or connect your own model and
 transcription providers. The desktop client does not require an OpenHelp account.
 
@@ -36,9 +41,12 @@ only for features you use.
   depending on the selected features. Use local providers for sensitive sessions.
 - The optional [browser companion](openhelp-browser/) can send page content
   to the desktop client. Review its browser permissions before loading it.
-- The optional managed API and calendar proxy require a separate compatible
-  backend. None is bundled or hosted by this repository. Only set
-  `OPENHELP_API_URL` to a server you trust. See [.env.example](.env.example).
+- The optional [self-hosted backend](backend/) provides invite-only chat and
+  live transcription. It does not include a calendar proxy. Source builds
+  default to no service. Set `OPENHELP_API_URL` only to a server you trust.
+  Pilot releases use openhelp.vibefail.wtf for invited users. They send
+  managed chat to Anthropic or OpenAI and managed audio to ElevenLabs.
+  See [.env.example](.env.example).
 - Keep API keys, local profiles, recordings and unsanitized logs out of Git
   and issue reports.
 
@@ -54,8 +62,10 @@ only for features you use.
 | `npm run test:electron` | Bundle Electron and run the service and audio tests |
 | `npm run app:build` | Package the desktop client locally |
 
-The Windows x64 installer workflow is manual. It produces an unsigned build
-artifact, not a public release.
+The manual Build OpenHelp pilot workflow packages Mac arm64, Mac x64 and
+Windows x64 on native runners. It creates a draft prerelease on main only
+after all three pass the packaged asset checks. Review the draft and checksums
+before publishing. Never embed invites, signing keys or provider secrets.
 
 Use synthetic examples for regression tests. Do not contribute real meeting
 transcripts, profiles, documents, voice samples or credentials.

@@ -13,6 +13,7 @@ export const OpenHelpApiSettings: React.FC<OpenHelpApiSettingsProps> = ({
 }) => {
     const t = useT();
     const [isSaved, setIsSaved] = useState(initialIsSaved);
+    const [isPilot, setIsPilot] = useState(false);
     const [apiKey, setApiKey] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
@@ -23,7 +24,10 @@ export const OpenHelpApiSettings: React.FC<OpenHelpApiSettingsProps> = ({
         let cancelled = false;
         window.electronAPI.getStoredCredentials()
             .then((credentials) => {
-                if (!cancelled) setIsSaved(!!credentials.hasOpenHelpKey);
+                if (!cancelled) {
+                    setIsSaved(!!credentials.hasOpenHelpKey);
+                    setIsPilot(!!credentials.pilotBuild);
+                }
             })
             .catch(() => {
                 if (!cancelled) setError(t('Could not read saved credentials. Reopen this panel to retry.'));
@@ -64,14 +68,15 @@ export const OpenHelpApiSettings: React.FC<OpenHelpApiSettingsProps> = ({
         <section className="space-y-3" aria-labelledby="managed-provider-key-heading">
             <h3 id="managed-provider-key-heading" className="text-sm font-semibold text-text-primary flex items-center gap-2">
                 <KeyRound size={16} aria-hidden="true" />
-                {t('Optional managed provider')}
+                {isPilot ? 'OpenHelp pilot' : t('Optional managed provider')}
             </h3>
             <p className="text-xs text-text-secondary leading-relaxed">
-                {t('Only for a self-hosted server configured with OPENHELP_API_URL. For direct access, use AI Providers and Audio instead.')}
+                {isPilot ? 'Hosted by openhelp.vibefail.wtf. Chat uses Anthropic or OpenAI. Live audio goes to ElevenLabs.'
+                    : t('Only for a self-hosted server configured with OPENHELP_API_URL. For direct access, use AI Providers and Audio instead.')}
             </p>
             <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveKey(); }}>
                 <label className="block text-xs font-medium text-text-primary" htmlFor="managed-provider-key">
-                    {t('OpenHelp API key')}
+                    {isPilot ? 'Invite key' : t('OpenHelp API key')}
                 </label>
                 <input
                     id="managed-provider-key"

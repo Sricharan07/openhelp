@@ -1,0 +1,22 @@
+{
+  "name": "openhelp-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test *.test.mjs",
+    "invite": "node admin.mjs invite",
+    "revoke": "node admin.mjs revoke"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.21.0",
+    "@aws-sdk/client-ssm": "3.1191.0",
+    "openai": "7.74.1",
+    "ws": "8.23.2"
+  }
+}

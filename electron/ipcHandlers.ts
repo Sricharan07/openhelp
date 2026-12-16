@@ -14,7 +14,7 @@ import { AppState } from './main';
 import { CodexCliService, isCodexAuthError } from './services/CodexCliService';
 import { describeServiceAccountRejection } from './services/googleServiceAccount';
 import { PhoneMirrorService } from './services/PhoneMirrorService';
-import { DISABLED_ORIGIN, openHelpOrigin } from './services/openHelpEndpoint';
+import { DISABLED_ORIGIN, openHelpOrigin, pilotBuild, verifyPilotInvite } from './services/openHelpEndpoint';
 import { sanitizeContextEnvelope } from './services/browser-context/sanitize';
 import { formatEnvelopeForPrompt } from './services/browser-context/formatEnvelopeForPrompt';
 import { BrowserMetadataClassifierService } from './services/browser-context/BrowserMetadataClassifierService';
@@ -7043,6 +7043,11 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   safeHandle('set-openhelp-api-key', async (_, apiKey: string) => {
     try {
+      if (typeof apiKey !== 'string') return { success: false, error: 'Invalid invite.' };
+      if (pilotBuild && apiKey.trim()) {
+        const error = await verifyPilotInvite(apiKey.trim());
+        if (error) return { success: false, error };
+      }
       if (apiKey.trim() && openHelpOrigin() === DISABLED_ORIGIN) {
         return { success: false, error: 'Set OPENHELP_API_URL to a trusted server before adding a managed key.' };
       }
@@ -7050,6 +7055,9 @@ export function initializeIpcHandlers(appState: AppState): void {
       const cm = CredentialsManager.getInstance();
       const prevSttProvider = cm.getSttProvider();
       cm.setOpenHelpApiKey(apiKey);
+      if ((cm.getOpenHelpApiKey() || '') !== apiKey.trim()) {
+        return { success: false, error: 'Could not update the local credential store.' };
+      }
 
       // Update LLMHelper immediately (same pattern as other provider keys)
       const llmHelper = appState.processingHelper.getLLMHelper();
@@ -7588,6 +7596,7 @@ export function initializeIpcHandlers(appState: AppState): void {
         // prefill it (unlike API keys, which are only reported as booleans).
         litellmBaseURL: creds.litellmBaseURL || null,
         litellmMaxTokens: creds.litellmMaxTokens || null,
+        pilotBuild,
         hasOpenHelpKey: hasKey(creds.openhelpApiKey),
         googleServiceAccountPath: creds.googleServiceAccountPath || null,
         sttProvider: creds.sttProvider || 'none',

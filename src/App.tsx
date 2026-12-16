@@ -9,6 +9,7 @@ import ModelSelectorWindow from "./components/ModelSelectorWindow"
 import { OverlayPillWindow, OverlayToggleWindow } from "./components/OverlayAuxWindows"
 import SettingsOverlay from "./components/SettingsOverlay"
 import StartupSequence from "./components/StartupSequence"
+import { PilotInvite } from "./components/onboarding/PilotInvite"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { OpenHelpQuotaBanner } from "./components/OpenHelpQuotaBanner"
 import { OrchestratorProvider, OrchestratedToasterHost, setUserState as setOrchestratorUserState, emitOrchestratorEvent } from "./components/onboarding/OrchestratedToasterHost"
@@ -231,6 +232,7 @@ const App: React.FC = () => {
   
   // API check
   const [hasOpenHelpApi, setHasOpenHelpApi] = useState<boolean>(false);
+  const [showInvite, setShowInvite] = useState(false);
 
   // ── Onboarding toasters now handled by OnboardingOrchestrator ──
   // (No local state for permissions / trial promo toasters.)
@@ -415,9 +417,13 @@ const App: React.FC = () => {
 
     // Basic status check for campaign targeting
     window.electronAPI?.profileGetStatus?.().then(s => setHasProfile(s?.hasProfile || false)).catch(() => {});
-    // Load full plan details for targeted ad delivery (plan tier + provider).
+    // Only the pilot binaries offer hosted onboarding. Other builds stay local.
     window.electronAPI?.getStoredCredentials?.()
-      .then((creds) => setHasOpenHelpApi(!!creds?.hasOpenHelpKey))
+      .then((creds) => {
+        setHasOpenHelpApi(!!creds?.hasOpenHelpKey);
+        if (creds?.pilotBuild && !creds.hasOpenHelpKey && !isolateOnboarding &&
+            localStorage.getItem('openhelp_invite_dismissed_v1') !== '1') setShowInvite(true);
+      })
       .catch(() => {});
 
     // ── Onboarding orchestrator — push user-state patches ─────
@@ -810,6 +816,16 @@ const App: React.FC = () => {
   }
 
   // --- LAUNCHER WINDOW (Default) ---
+  if (showInvite && !showStartup) {
+    return <PilotInvite onFinish={connected => {
+      if (connected) setHasOpenHelpApi(true);
+      else {
+        try { localStorage.setItem('openhelp_invite_dismissed_v1', '1'); } catch {}
+      }
+      setShowInvite(false);
+    }} />;
+  }
+
   // Renders if window=launcher OR no param
   return (
     <ErrorBoundary context="Launcher">

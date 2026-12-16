@@ -574,6 +574,7 @@ export class OpenHelpProSTT extends EventEmitter {
                     // (On the Railway url, invalid_key_format remains fatal exactly as today.)
                 if (msg.error === 'auth_timeout' ||
                         msg.error === 'invalid_key_format' ||
+                        msg.error === 'provider_unavailable' ||
                         msg.error === 'trial_expired' ||
                         msg.error === 'transcription_quota_exceeded') {
                     this.isActive = false;

@@ -1,0 +1,145 @@
+# OpenHelp pilot gateway
+
+Optional, single-instance backend for the desktop client. It implements
+`POST /v1/chat` (JSON and SSE), `/v1/transcribe` (WebSocket), `GET /v1/usage`
+and `POST /v1/pro/verify`. There is no signup, web app, calendar proxy, trial,
+search, relay or billing system. An administrator creates a separate invite for
+each person. Never send provider credentials to a desktop user.
+
+## Providers and privacy
+
+- Default chat: Claude Haiku 4.5 via Anthropic's Messages API, not Bedrock.
+- Fast chat (`fast_mode: true`): OpenAI GPT-5.4 mini, Responses API, store off.
+  The request is not retried with another provider.
+- Live mono PCM16 audio: ElevenLabs Scribe v2 Realtime. Both microphone and
+  system audio contribute to usage. Automatic language detection is supported.
+- Provider calls are metered separately from hosting. Put the following three
+  standard **SecureString** parameters in AWS Systems Manager Parameter Store
+  in **us-east-1**, using the default AWS-managed key. Use dedicated provider
+  keys with restricted permissions and spend limits. The server reads them
+  on demand, so rotation takes effect on new requests without a restart.
+
+```text
+/openhelp/pilot/ANTHROPIC_API_KEY
+/openhelp/pilot/OPENAI_API_KEY
+/openhelp/pilot/ELEVENLABS_API_KEY
+```
+
+The gateway stores invite hashes, IDs, creation/revocation state and monthly
+counts in SQLite. It does not write meeting content or raw invite keys to
+its database. The configured providers still receive content and their data
+policies apply. Check provider logging settings and obtain permission to use
+the assistant, capture audio and send meeting content before starting.
+A successful health check verifies the gateway only, not external accounts.
+
+## Test locally
+
+Use Node 24 and run these commands inside `backend/`:
+
+```sh
+npm ci --ignore-scripts
+npm test
+npm run invite
+npm start
+```
+
+Tests use fake providers and an in-memory ledger. Actual requests use the
+AWS SDK credential chain for us-east-1. The server only binds to
+`127.0.0.1:8787`. Use `OPENHELP_API_URL=http://127.0.0.1:8787` for a local
+desktop build. Revoke a local key with `npm run revoke -- 1` (replace the ID).
+
+## Host on AWS
+
+This is an example for a small, trusted group, not a multi-tenant service.
+Set `VPC`, `SUBNET` and `HOST` to a VPC ID, its internet-routed public subnet
+ID and an unused subdomain you control. Review `stack.mjs` before deploying.
+The stack creates billable resources: one t4g.micro with standard CPU credits,
+an encrypted 12 GiB gp3 root volume, one Elastic IP and a scoped role.
+There is no SSH key, SSH port, load balancer or public database.
+
+```sh
+export AWS_DEFAULT_REGION=us-east-1
+AMI=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 --query Parameter.Value --output text)
+node stack.mjs | aws cloudformation create-stack --stack-name openhelp-pilot \
+  --template-body file:///dev/stdin --capabilities CAPABILITY_IAM --parameters \
+  "ParameterKey=Vpc,ParameterValue=$VPC" "ParameterKey=Subnet,ParameterValue=$SUBNET" \
+  "ParameterKey=Image,ParameterValue=$AMI" "ParameterKey=Hostname,ParameterValue=$HOST"
+aws cloudformation wait stack-create-complete --stack-name openhelp-pilot
+aws cloudformation describe-stacks --stack-name openhelp-pilot --query 'Stacks[0].Outputs'
+```
+
+Initially the firewall permits **no inbound connections**. Using the
+`InstanceId` output as `INSTANCE`, open an AWS Session Manager session:
+`aws ssm start-session --target "$INSTANCE"`. On the instance check
+`curl -fsS http://127.0.0.1:8787/healthz`. It should return `{"ok":true}`.
+
+### Enable HTTPS
+
+1. Create a DNS-only A record for the exact new subdomain pointing to the
+   stack's IPv4 output. Do not change the apex, proxy the record or add an
+   AAAA record. Verify that DNS resolves to that IP.
+2. Allow only TCP 443 using the existing template. Run locally:
+
+```sh
+aws cloudformation update-stack --stack-name openhelp-pilot --use-previous-template \
+  --capabilities CAPABILITY_IAM --parameters \
+  ParameterKey=Vpc,UsePreviousValue=true ParameterKey=Subnet,UsePreviousValue=true \
+  ParameterKey=Image,UsePreviousValue=true ParameterKey=Hostname,UsePreviousValue=true \
+  ParameterKey=ExposeHttps,ParameterValue=yes
+aws cloudformation wait stack-update-complete --stack-name openhelp-pilot
+```
+
+3. In Session Manager run `sudo systemctl enable --now openhelp-proxy`.
+   Caddy requests a certificate on 443. Verify from outside the instance:
+   `curl -fsS "https://$HOST/healthz"`. A request to `/v1/usage` without an
+   invite must return 401. Test with synthetic data before inviting anyone.
+
+### Invite and revoke
+
+From a private, non-recorded terminal on your **local computer**, run inside
+`backend/` with the AWS CLI and Session Manager plugin installed:
+
+```sh
+node pilot-admin.mjs status
+node pilot-admin.mjs invite
+```
+
+Run `node pilot-admin.mjs revoke 1` separately to disable ID 1. The helper
+targets the `openhelp-pilot` stack in us-east-1. Do not use invite if your
+Session Manager configuration records shell output.
+
+Or run these commands in a private Session Manager shell **on the instance**:
+
+```sh
+sudo -u openhelp env OPENHELP_DB=/var/lib/openhelp/openhelp.db node-24 /opt/openhelp/admin.mjs invite
+sudo -u openhelp env OPENHELP_DB=/var/lib/openhelp/openhelp.db node-24 /opt/openhelp/admin.mjs revoke 1
+```
+
+The first command displays the ID and secret once. The second is a separate
+example that disables ID 1. Keep the ID for revocation. Share each secret only
+with its intended recipient through a private channel. Set the desktop
+process's `OPENHELP_API_URL` to the HTTPS origin (no path), e.g.
+`OPENHELP_API_URL=https://pilot.example.org npm start` from the desktop repo
+root. In Settings, enter the `openhelp_sk_` invite under Provider Keys and
+select the managed chat and audio options.
+
+Monthly UTC defaults: 200 chat requests and 180 audio minutes per invite;
+1,000 requests and 600 audio minutes across all invites. Each live channel
+reserves 15 seconds at startup and every 15 seconds thereafter. Failed
+requests can consume quota. Chat is limited to one in-flight request per
+invite; each invite can use a mic and system stream concurrently. These
+controls are not dollar caps. To adjust counts set `INVITE_CHATS`,
+`INVITE_AUDIO_MINUTES`, `TOTAL_CHATS`, `TOTAL_AUDIO_MINUTES` in
+`/etc/openhelp.env` and restart `openhelp`.
+
+### Operations
+
+Use `sudo systemctl status openhelp openhelp-proxy` via Session Manager.
+CloudFormation installs the app on first boot, not on each source edit.
+Keep the OS, Caddy and Node dependencies patched. The ledger is on the
+instance's root disk with no automatic backups. Before replacing the instance,
+back up the ledger securely or plan to reissue invites. To disable ingress
+repeat the update with `ExposeHttps,ParameterValue=no`. To retire the pilot,
+remove its DNS record **before** releasing the IP, then delete the
+`openhelp-pilot` CloudFormation stack (destroys the ledger). Revoke the
+dedicated provider keys and remove the three parameters separately.

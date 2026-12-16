@@ -197,6 +197,7 @@ interface ElectronAPI {
     disabledProviders?: string[];
     cloudEnabledModels?: Record<string, string[]>;
     hasOpenHelpKey: boolean;
+    pilotBuild?: boolean;
     googleServiceAccountPath: string | null;
     sttProvider: string;
     hasSttGroqKey: boolean;

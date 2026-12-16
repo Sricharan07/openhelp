@@ -1,0 +1,108 @@
+name: Build OpenHelp pilot
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: mac
+            arch: arm64
+            target: dmg
+            ext: dmg
+          - runner: macos-15-intel
+            platform: mac
+            arch: x64
+            target: dmg
+            ext: dmg
+          - runner: windows-2025
+            platform: win
+            arch: x64
+            target: nsis
+            ext: exe
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 85
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check runner architecture
+        run: |
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          rustup default stable
+      - name: Install locked dependencies and local model assets
+        run: npm ci --no-audit --no-fund
+      - run: npm run test:openhelp
+      - run: npm run build
+      - run: npm run typecheck:electron
+      - run: npm run build:electron
+        env:
+          OPENHELP_PILOT: '1'
+      - run: npm run build:native
+      - if: matrix.platform == 'mac'
+        run: node scripts/ensure-sharp-mac-deps.js
+      - run: node scripts/ensure-sqlite-vec.js
+      - run: npm run verify:packaged-local-assets
+      - name: Package and check the installed app
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          node scripts/package-app.js --${{ matrix.platform }} ${{ matrix.target }} --${{ matrix.arch }} --publish never
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            apps=(release/mac*/OpenHelp.app)
+          else
+            apps=(release/win*-unpacked)
+          fi
+          node scripts/verify-packaged-local-assets.mjs --app "${apps[0]}"
+          files=(release/*.${{ matrix.ext }})
+          test "${#files[@]}" -eq 1
+          test -s "${files[0]}"
+          mkdir installers
+          cp "${files[0]}" installers/OpenHelp-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openhelp-${{ matrix.platform }}-${{ matrix.arch }}
+          path: installers/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  draft:
+    needs: installer
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: openhelp-*
+          path: installers
+          merge-multiple: true
+      - name: Stage all three installers and their checksums
+        working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('../package.json').version")
+          files=(OpenHelp-mac-arm64.dmg OpenHelp-mac-x64.dmg OpenHelp-win-x64.exe)
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "v$version" "${files[@]}" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --draft --prerelease --title "OpenHelp $version pilot" \
+            --notes "Invite-only hosted chat and transcription. Mac: choose arm64 for Apple silicon or x64 for Intel. Windows: choose the x64 EXE. Pilot builds are not notarized or publisher-signed. Review SHA256SUMS.txt before installation. For hosted use, enter your personal invite on first launch. Only capture meetings with permission."

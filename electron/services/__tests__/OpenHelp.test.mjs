@@ -2,7 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { openHelpOrigin, openHelpTranscriptionUrl, DISABLED_ORIGIN } from '../openHelpEndpoint.ts';
+import { openHelpOrigin, openHelpTranscriptionUrl, DISABLED_ORIGIN, verifyPilotInvite, PILOT_ORIGIN } from '../openHelpEndpoint.ts';
+
+test('pilot invite activation validates before storing and does not follow redirects', async () => {
+    const invite = 'openhelp_sk_' + 'a'.repeat(43);
+    assert.match(await verifyPilotInvite('bad', async () => assert.fail('unexpected request')), /invalid/);
+    assert.equal(await verifyPilotInvite(invite, async (url, options) => {
+        assert.equal(url, PILOT_ORIGIN + '/v1/pro/verify');
+        assert.equal(options.redirect, 'error');
+        assert.equal(options.headers.Authorization, 'Bearer ' + invite);
+        return Response.json({ ok: true, has_pro: true });
+    }), null);
+    assert.match(await verifyPilotInvite(invite, async () => new Response(null, { status: 401 })), /revoked/);
+    assert.match(await verifyPilotInvite(invite, async () => Response.json({ ok: true })), /invalid/);
+    assert.match(await verifyPilotInvite(invite, async () => { throw Error('offline'); }), /connection/);
+});
 
 const read = file => readFileSync(new URL('../../../' + file, import.meta.url), 'utf8');
 const json = file => JSON.parse(read(file));
