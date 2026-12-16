@@ -43,8 +43,16 @@ jobs:
         run: |
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
           rustup default stable
+      # The main ORT package no longer ships the macOS x64 binding.
+      - name: Select the Intel Mac runtime
+        if: matrix.platform == 'mac' && matrix.arch == 'x64'
+        run: |
+          npm pkg set dependencies.onnxruntime-node=1.23.2 overrides.onnxruntime-node=1.23.2
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies and local model assets
         run: npm ci --no-audit --no-fund
+      - name: Load the platform inference binding
+        run: node -e "require('onnxruntime-node')"
       - run: npm run test:openhelp
       - run: npm run build
       - run: npm run typecheck:electron
@@ -66,7 +74,7 @@ jobs:
           else
             apps=(release/win*-unpacked)
           fi
-          node scripts/verify-packaged-local-assets.mjs --app "${apps[0]}"
+          node scripts/verify-packaged-local-assets.mjs --app "${apps[0]}" --arch ${{ matrix.arch }}
           files=(release/*.${{ matrix.ext }})
           test "${#files[@]}" -eq 1
           test -s "${files[0]}"

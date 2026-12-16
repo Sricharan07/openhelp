@@ -93,18 +93,23 @@ const REQUIRED_WORKER_FILES = [
 
 // Required native binaries for the packaged app (the asarUnpack globs must place
 // them under app.asar.unpacked). Checked in packaged mode only.
+const archIndex = process.argv.indexOf('--arch');
+const arch = archIndex === -1 ? process.arch : process.argv[archIndex + 1];
+if (!['arm64', 'x64', 'ia32'].includes(arch)) throw Error('Unsupported package architecture');
 const REQUIRED_UNPACKED_NATIVE = [
   'node_modules/better-sqlite3/build/Release/better_sqlite3.node',
   'node_modules/keytar/build/Release/keytar.node',
-  'node_modules/onnxruntime-node/bin',
-  'node_modules/@img/sharp-darwin-arm64/lib',
-  'node_modules/@img/sharp-libvips-darwin-arm64/lib',
-  'node_modules/@img/sharp-darwin-x64/lib',
-  'node_modules/@img/sharp-libvips-darwin-x64/lib',
-  'node_modules/sqlite-vec-darwin-arm64/vec0.dylib',
-  'node_modules/sqlite-vec-darwin-x64/vec0.dylib',
-  'native-module/index.darwin-arm64.node',
-  'native-module/index.darwin-x64.node',
+  `node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${arch}/onnxruntime_binding.node`,
+  `node_modules/@img/sharp-${process.platform}-${arch}/lib`,
+  ...(process.platform === 'darwin' ? [
+    `node_modules/@img/sharp-libvips-darwin-${arch}/lib`,
+    `node_modules/sqlite-vec-darwin-${arch}/vec0.dylib`,
+    `native-module/index.darwin-${arch}.node`,
+  ] : []),
+  ...(process.platform === 'win32' ? [
+    `node_modules/sqlite-vec-windows-${arch}/vec0.dll`,
+    `native-module/index.win32-${arch}-msvc.node`,
+  ] : []),
 ];
 
 const errors = [];
