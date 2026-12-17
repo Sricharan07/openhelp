@@ -8,11 +8,14 @@ each person. Never send provider credentials to a desktop user.
 
 ## Providers and privacy
 
-- Default chat: Claude Haiku 4.5 via Anthropic's Messages API, not Bedrock.
+- Default chat: Claude Haiku 5.5 via Anthropic's Messages API, not Bedrock, with
+  thinking off so the first words come quickly. A reply can use up to 8,192 tokens.
 - Fast chat (`fast_mode: true`): OpenAI GPT-5.4 mini, Responses API, store off.
   The request is not retried with another provider.
 - Live mono PCM16 audio: ElevenLabs Scribe v2 Realtime. Both microphone and
   system audio contribute to usage. Automatic language detection is supported.
+  The app also sends up to 50 names and terms from the active documents, so they
+  are spelled correctly, and the pause length that ends a sentence.
 - Provider calls are metered separately from hosting. Put the following three
   standard **SecureString** parameters in AWS Systems Manager Parameter Store
   in **us-east-1**, using the default AWS-managed key. Use dedicated provider
@@ -132,14 +135,47 @@ process's `OPENHELP_API_URL` to the HTTPS origin (no path), e.g.
 root. In Settings, enter the `openhelp_sk_` invite under Provider Keys and
 select the managed chat and audio options.
 
-Monthly UTC defaults: 200 chat requests and 180 audio minutes per invite;
-1,000 requests and 600 audio minutes across all invites. Each live channel
-reserves 15 seconds at startup and every 15 seconds thereafter. Failed
-requests can consume quota. Chat is limited to one in-flight request per
-invite; each invite can use a mic and system stream concurrently. These
-controls are not dollar caps. To adjust counts set `INVITE_CHATS`,
-`INVITE_AUDIO_MINUTES`, `TOTAL_CHATS`, `TOTAL_AUDIO_MINUTES` in
-`/etc/openhelp.env` and restart `openhelp`.
+### Quotas
+
+There is no usage cap by default. The invite is the access control, so anyone
+holding one can spend without limit: revoke an invite that leaks, and set a
+billing alert with the model and audio providers.
+
+Quotas are optional and reset monthly (UTC). They count requests, not dollars,
+and failed requests can count too. Give one invite its own quotas at creation
+or later. Changes apply to its next request without a restart, and `default`
+removes them:
+
+```sh
+node pilot-admin.mjs invite --chats 600 --audio-minutes 600
+node pilot-admin.mjs limits 1 --chats 600 --audio-minutes default
+```
+
+Locally, use `npm run invite -- --chats 600` and `npm run limits -- 1 --chats 600`.
+To cap everyone set `INVITE_CHATS` and `INVITE_AUDIO_MINUTES` (each invite) or
+`TOTAL_CHATS` and `TOTAL_AUDIO_MINUTES` (all invites together) in
+`/etc/openhelp.env` and restart `openhelp`. The totals also cap invites that
+have their own quotas.
+
+One answered question uses about two requests: the answer, and usually an
+automatic update of the live-session memory. Adding a resume and a job
+description uses about four. Each live channel counts 15 seconds at startup
+and every 15 seconds thereafter, and an interview has two channels, so an hour
+of interview uses about 120 audio minutes.
+
+### Which requests go first
+
+The app labels requests nobody is waiting for with `purpose`: `background`
+(session memory) or `extraction` (resume and job description parsing, meeting
+notes). Unlabelled requests are answers.
+
+- An invite can have four chats in flight, the server eight. When either is
+  full, an answer stops the oldest background request; the app retries or skips
+  that work. Answers are never stopped, and background work never stops anything.
+- If a chat quota is set, background work stops at 80% of it. The rest is kept
+  for answers.
+- Every reply is limited to 8,192 output tokens and 120 seconds. Extraction
+  always uses the default model.
 
 ### Operations
 

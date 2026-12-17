@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { createProvider, haiku, supportedAudio } from './providers.mjs';
+import { chatTimeoutMs, createProvider, haiku, supportedAudio } from './providers.mjs';
 
 function parameters(expected) {
   return {
@@ -28,7 +28,13 @@ test('default chat stays on Haiku, fast mode uses only OpenAI including its imag
         assert.deepEqual(input.messages[0].content[0], {
           type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'eA==' },
         });
-        assert.equal(input.system, 'Test.\nRespond in French.');
+        assert.deepEqual(input.system, [{
+          type: 'text', text: 'Test.\nRespond in French.', cache_control: { type: 'ephemeral' },
+        }]);
+        assert.equal(input.max_tokens, 8192);
+        // Haiku 5.5 thinks unless told not to, and rejects a temperature.
+        assert.deepEqual(input.thinking, { type: 'disabled' });
+        assert.equal('temperature' in input, false);
         return [
           { type: 'content_block_delta', delta: { type: 'text_delta', text: 'one' } },
           { type: 'message_stop' },
@@ -47,10 +53,42 @@ test('default chat stays on Haiku, fast mode uses only OpenAI including its imag
     },
   });
   const input = { text: 'test', system: 'Test.', language: 'French', images: [{ mime_type: 'image/png', data: 'eA==' }] };
+  assert.equal(haiku, 'claude-haiku-5-5');
   assert.deepEqual(await Array.fromAsync(provider.chat(input)), ['one']);
   assert.deepEqual(calls, [haiku]);
   assert.deepEqual(await Array.fromAsync(provider.chat({ ...input, fast: true })), ['two']);
   assert.deepEqual(calls, [haiku, 'gpt-5.4-mini']);
+});
+
+test('every reply has room to finish, and resume or job parsing is never sent to the fast model', async () => {
+  const limits = [];
+  const provider = createProvider({
+    ssm: parameters('ANTHROPIC_API_KEY'),
+    makeAnthropic: () => ({ messages: { async create(input) {
+      limits.push(input.max_tokens);
+      assert.equal(input.system, undefined);
+      return [{ type: 'message_stop' }];
+    } } }),
+    makeOpenAI() { assert.fail('unexpected fast model'); },
+  });
+  const input = { text: 'resume', images: [], purpose: 'extraction', fast: true };
+  assert.equal(provider.model(input), haiku);
+  await Array.fromAsync(provider.chat(input));
+  await Array.fromAsync(provider.chat({ ...input, purpose: 'background', fast: false }));
+  assert.deepEqual(limits, [8192, 8192]);
+  // Haiku needs roughly a minute for 8192 tokens.
+  assert.ok(chatTimeoutMs >= 120000);
+});
+
+test('a declined request is an error, not an empty answer', async () => {
+  const provider = createProvider({
+    ssm: parameters('ANTHROPIC_API_KEY'),
+    makeAnthropic: () => ({ messages: { create: async () => [
+      { type: 'message_delta', delta: { stop_reason: 'refusal' } }, { type: 'message_stop' },
+    ] } }),
+    makeOpenAI() { assert.fail('unexpected fallback'); },
+  });
+  await assert.rejects(Array.fromAsync(provider.chat({ text: 'test', images: [] })), /declined/);
 });
 
 test('truncated Haiku streams fail without sending the request to another provider', async () => {
@@ -86,12 +124,17 @@ test('Scribe authenticates via header, waits for readiness, frames PCM and close
       assert.equal(options.headers['xi-api-key'], 'dummy');
       assert.equal(url.searchParams.get('audio_format'), 'pcm_16000');
       assert.equal(url.searchParams.get('language_code'), 'en');
+      assert.equal(url.searchParams.get('filter_background_audio'), 'true');
+      assert.equal(url.searchParams.get('vad_silence_threshold_secs'), '0.45');
+      assert.deepEqual(url.searchParams.getAll('keyterms'), ['CAN bus', 'Contoso & Co']);
       assert.ok(!url.href.includes('dummy'));
       queueMicrotask(() => socket.emit('message', '{"message_type":"session_started"}'));
       return socket;
     },
   });
-  const stream = provider.transcribe({ language: 'en-US', sample_rate: 16000 }, audio, control.signal);
+  const stream = provider.transcribe({
+    language: 'en-US', sample_rate: 16000, keyterms: ['CAN bus', 'Contoso & Co'], silence: 0.45,
+  }, audio, control.signal);
   assert.equal((await stream.next()).value.status, 'connected');
   const sent = once(socket, 'sent');
   audio.write(Buffer.alloc(800));

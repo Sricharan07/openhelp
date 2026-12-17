@@ -11,6 +11,7 @@
     "start": "node server.mjs",
     "test": "node --test *.test.mjs",
     "invite": "node admin.mjs invite",
+    "limits": "node admin.mjs limits",
     "revoke": "node admin.mjs revoke"
   },
   "dependencies": {
