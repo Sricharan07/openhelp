@@ -52,7 +52,9 @@ jobs:
           npm pkg set dependencies.onnxruntime-node=1.23.2 overrides.onnxruntime-node=1.23.2
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies and local model assets
-        run: npm ci --no-audit --no-fund
+        # Once more if it fails: on Windows, a virus scan can hold a model file that
+        # was just written. The retry reuses it.
+        run: npm ci --no-audit --no-fund || npm ci --no-audit --no-fund
       - name: Load the platform inference binding
         run: node -e "require('onnxruntime-node')"
       - run: npm run test:openhelp
