@@ -4,6 +4,8 @@ import { openHelpTranscriptionUrl } from '../services/openHelpEndpoint';
 import { RECOGNITION_LANGUAGES, EnglishVariant } from '../config/languages';
 import { TRIAL_SENTINEL_KEY } from '../config/constants';
 import { streamingStttWsOptions } from './dnsHelpers';
+import { keytermsFromContext, VAD_SILENCE_THRESHOLD_SECS_BY_PACE } from './ElevenLabsStreamingSTT';
+import type { AutoAnswerPace } from '../intelligence/autoAnswer/AutoAnswerTypes';
 import {
     resolveRelaySession as defaultResolveRelaySession,
     buildFallbackChain,
@@ -108,6 +110,9 @@ export class OpenHelpProSTT extends EventEmitter {
     // Preserved so stop() can reset languageBcp47 back to the configured value,
     // ensuring the next start() sends 'auto' again rather than a stale detected language.
     private configuredLanguageKey  = 'en-US';
+
+    private keyterms: string[] = [];
+    private endpointPace: AutoAnswerPace = 'balanced';
 
     private reconnectAttempts = 0;
     private readonly RECONNECT_BASE_MS = 1500;
@@ -334,6 +339,35 @@ export class OpenHelpProSTT extends EventEmitter {
                 if (this.isActive) this.connect();
             }, 250);
         }
+    }
+
+    /** Names and terms from the active documents, so speech recognition spells them right. */
+    public setContext(context: string): void {
+        const next = keytermsFromContext(context);
+        if (next.join() === this.keyterms.join()) return;
+        this.keyterms = next;
+        this.reconnectForSpeechSettings();
+    }
+
+    /** End a transcript after the same pause as the Auto Answer pace. */
+    public setEndpointPace(pace: AutoAnswerPace): void {
+        if (pace === this.endpointPace) return;
+        this.endpointPace = pace;
+        this.reconnectForSpeechSettings();
+    }
+
+    // Same rule as setSampleRate: before 'open' the first frame has not been sent
+    // yet and will carry the new values, so there is nothing to reconnect.
+    private reconnectForSpeechSettings(): void {
+        if (!this.isActive || !this.ws || this.ws.readyState === WebSocket.CONNECTING) return;
+        this.reconnectAttempts = 0;
+        this.intentionalClose  = true;
+        this.closeUpstream();
+        if (this.pendingConnectTimer) clearTimeout(this.pendingConnectTimer);
+        this.pendingConnectTimer = setTimeout(() => {
+            this.pendingConnectTimer = null;
+            if (this.isActive) this.connect();
+        }, 250);
     }
 
     /** No-op — OpenHelp API server handles VAD internally */
@@ -949,10 +983,10 @@ export class OpenHelpProSTT extends EventEmitter {
     }
 
     /**
-     * The unchanged legacy auth frame. Extracted verbatim from the original
-     * 'open' handler so the Railway / flag-off path is byte-for-byte identical:
+     * The legacy auth frame, used by the Railway / flag-off path:
      *   { sample_rate, language, language_alternates, audio_channels, channel,
      *     key | trial_token }
+     * plus keyterms and silence, which servers that predate them ignore.
      */
     private buildLegacyAuthFrame(): Record<string, unknown> {
         const baseFrame: Record<string, unknown> = {
@@ -971,7 +1005,11 @@ export class OpenHelpProSTT extends EventEmitter {
         } else {
             baseFrame.key = this.apiKey;
         }
-        return baseFrame;
+        const keyterms = [...this.keyterms];
+        const frame = { ...baseFrame, keyterms, silence: VAD_SILENCE_THRESHOLD_SECS_BY_PACE[this.endpointPace] };
+        // The server closes the connection if its first message is over 2048 bytes.
+        while (keyterms.length && Buffer.byteLength(JSON.stringify(frame)) > 2048) keyterms.pop();
+        return frame;
     }
 
     /**

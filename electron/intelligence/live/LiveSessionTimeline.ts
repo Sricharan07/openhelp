@@ -347,6 +347,22 @@ ${stateBlock}<timeline chronological="true">
     return `${prefix}${boundedEvents.join('\n')}${suffix}`;
   }
 
+  /** Who said what, newest lines first to survive the budget. No app events, no timestamps. */
+  formatConversation(maxChars = 20_000): string {
+    const lines: string[] = [];
+    let used = 0;
+    for (const { kind, actor, final, text } of [...this.events].reverse()) {
+      const who = kind === 'assistant_answer' ? 'You (planned)'
+        : kind !== 'transcript' || !final ? '' : actor === 'interviewer' ? 'Interviewer' : actor === 'candidate' ? 'You' : '';
+      if (!who || !text) continue;
+      const line = `${who}: ${text.replace(/\s+/g, ' ')}`;
+      used += line.length + 1;
+      if (used > maxChars) break;
+      lines.unshift(line);
+    }
+    return lines.join('\n');
+  }
+
   reset(): void {
     this.events = [];
     this.sequence = 0;

@@ -83,7 +83,7 @@ export class RecapLLM {
             // question, and letting it through the knowledge-mode intent classifier
             // risks misclassifying the whole recap call as an intro request.
             const tracked = options?.requireCompleteInput
-                ? this.llmHelper.streamChatWithOutcome(fittedContext, undefined, undefined, promptOverride, true, true, [], options.signal)
+                ? this.llmHelper.streamChatWithOutcome(fittedContext, undefined, undefined, promptOverride, true, true, [], options.signal, undefined, { background: true })
                 : null;
             const stream = tracked?.stream
                 ?? this.llmHelper.streamChat(fittedContext, undefined, undefined, promptOverride, true, undefined, [], options?.signal);
@@ -114,7 +114,7 @@ export class RecapLLM {
             const previousState = { latestInterviewerTurn, latestCandidateTurn, sessionSummary, currentGoal, assumptions, decisions, unresolvedQuestions, designNodes, codeArtifact };
             const input = `${context}\n\n<previous_state>${JSON.stringify(previousState)}</previous_state>`;
             const fittedContext = this.llmHelper.fitContextForCurrentModel(input);
-            const stream = streamAction(this.llmHelper, fittedContext, undefined, undefined, LIVE_STATE_PROMPT, true, true, [], signal);
+            const stream = streamAction(this.llmHelper, fittedContext, undefined, undefined, LIVE_STATE_PROMPT, true, true, [], signal, undefined, { background: true });
             let fullResponse = '';
             for await (const chunk of stream) fullResponse += chunk;
             return parseLiveStatePatch(fullResponse);

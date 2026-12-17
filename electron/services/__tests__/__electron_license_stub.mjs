@@ -24,6 +24,7 @@ const userData =
 
 export const app = {
   isPackaged: false,
+  isReady: () => true,
   getAppPath: () => path.join(userData, '__no_native_module_here__'),
   getPath: (name) => (name === 'userData' ? userData : path.join(userData, name)),
 };

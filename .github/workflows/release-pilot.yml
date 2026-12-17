@@ -1,4 +1,6 @@
 name: Build OpenHelp pilot
+# Builds the apps and tries a real update on Windows. The Mac apps are signed, and the
+# release is made, on a developer's Mac: see "Release a new version" in README.md.
 on:
   workflow_dispatch:
 
@@ -14,13 +16,13 @@ jobs:
           - runner: macos-15
             platform: mac
             arch: arm64
-            target: dmg
-            ext: dmg
+            target: zip
+            ext: zip
           - runner: macos-15-intel
             platform: mac
             arch: x64
-            target: dmg
-            ext: dmg
+            target: zip
+            ext: zip
           - runner: windows-2025
             platform: win
             arch: x64
@@ -75,11 +77,12 @@ jobs:
             apps=(release/win*-unpacked)
           fi
           node scripts/verify-packaged-local-assets.mjs --app "${apps[0]}" --arch ${{ matrix.arch }}
-          files=(release/*.${{ matrix.ext }})
-          test "${#files[@]}" -eq 1
-          test -s "${files[0]}"
           mkdir installers
-          cp "${files[0]}" installers/OpenHelp-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }}
+          cp release/OpenHelp-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.ext }} installers/
+          # The Mac files for updates are made after signing.
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp release/OpenHelp-win-x64.exe.blockmap release/latest.yml installers/
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: openhelp-${{ matrix.platform }}-${{ matrix.arch }}
@@ -87,30 +90,10 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-
-  draft:
-    needs: installer
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: openhelp-*
-          path: installers
-          merge-multiple: true
-      - name: Stage all three installers and their checksums
-        working-directory: installers
+      - name: Install it, then let it update itself
+        if: matrix.platform == 'win'
         env:
-          GH_TOKEN: ${{ github.token }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          version=$(node -p "require('../package.json').version")
-          files=(OpenHelp-mac-arm64.dmg OpenHelp-mac-x64.dmg OpenHelp-win-x64.exe)
-          sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "v$version" "${files[@]}" SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --draft --prerelease --title "OpenHelp $version pilot" \
-            --notes "Invite-only hosted chat and transcription. Mac: choose arm64 for Apple silicon or x64 for Intel. Windows: choose the x64 EXE. Pilot builds are not notarized or publisher-signed. Review SHA256SUMS.txt before installation. For hosted use, enter your personal invite on first launch. Only capture meetings with permission."
+          node scripts/package-app.js --win nsis --x64 --publish never --config.extraMetadata.version=99.0.0 --config.directories.output=release-next
+          node scripts/test-windows-update.mjs installers/OpenHelp-win-x64.exe release-next

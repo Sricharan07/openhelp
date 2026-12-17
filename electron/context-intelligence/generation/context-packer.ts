@@ -41,7 +41,8 @@ export const estimateTokens = (s: string): number => Math.ceil(s.length / 4);
  *  `Experience: <role> at <company>`), and an unescaped quote inside an
  *  attribute value let a hostile JD title forge `complete_inventory="true"` —
  *  the exact attribute the checked-absence contract keys on (review finding). */
-function esc(s: string): string {
+/** Untrusted text can never close, or open, a tag in the prompt. */
+export function escapeEvidence(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
@@ -64,22 +65,22 @@ function rank(evidence: EvidenceItem[], required: ClaimRequirement[]): EvidenceI
 
 function renderEvidence(e: EvidenceItem): string {
   const attrs = [
-    `evidence_id="${esc(e.evidenceId)}"`,
+    `evidence_id="${escapeEvidence(e.evidenceId)}"`,
     `source_type="${e.sourceType}"`,
-    `source_id="${esc(e.sourceId)}"`,
-    `version_id="${esc(e.versionId)}"`,
-    `scope_id="${esc(e.scopeId)}"`,
-    e.section ? `section="${esc(e.section)}"` : '',
+    `source_id="${escapeEvidence(e.sourceId)}"`,
+    `version_id="${escapeEvidence(e.versionId)}"`,
+    `scope_id="${escapeEvidence(e.scopeId)}"`,
+    e.section ? `section="${escapeEvidence(e.section)}"` : '',
     // Provenance (deep-test D8): the human-readable source name and the file's
     // own declared status. Without these the model saw two conflicting values
     // with no way to explain WHY one wins, and invented a rationale.
-    e.documentTitle ? `source_name="${esc(e.documentTitle)}"` : '',
+    e.documentTitle ? `source_name="${escapeEvidence(e.documentTitle)}"` : '',
     // Physical origin of the text (issue 10 / Pattern D): lets the model say
     // "the reference brief proposes X" vs "the meeting decided X" from the
     // attribute instead of inferring provenance from a filename.
     e.provenance ? `provenance="${e.provenance}"` : '',
     typeof (e.metadata as Record<string, unknown> | undefined)?.documentStatus === 'string'
-      ? `status="${esc(String((e.metadata as Record<string, unknown>).documentStatus))}"` : '',
+      ? `status="${escapeEvidence(String((e.metadata as Record<string, unknown>).documentStatus))}"` : '',
     `authority="${e.authorityFor.join(',')}"`,
     `direct_fact="${e.isDirectFact}"`,
     // Surfaces the port's complete-record declaration so the composer's
@@ -87,7 +88,7 @@ function renderEvidence(e: EvidenceItem): string {
     (e.metadata as Record<string, unknown> | undefined)?.completeInventory === true
       ? 'complete_inventory="true"' : '',
   ].filter(Boolean).join(' ');
-  return `<evidence ${attrs}>\n${esc(e.content.trim())}\n</evidence>`;
+  return `<evidence ${attrs}>\n${escapeEvidence(e.content.trim())}\n</evidence>`;
 }
 
 export function packContext(

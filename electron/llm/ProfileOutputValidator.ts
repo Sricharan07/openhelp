@@ -444,9 +444,13 @@ const SECOND_PERSON_REPAIRS: Array<[RegExp, string]> = [
 // advice. If the sentence is itself a question addressed outward, leave it alone.
 const ADDRESSES_USER_RE = /\?\s*$|\b(?:you can|you could|you should|you might|you may|you'?ll want|let me know|feel free)\b|\bthank you\b/i;
 
+// "You" is the interviewer when the speaker is already "I" in the same sentence, or when
+// it is the one hiring. Flipping those made the candidate say "I'm hiring a test engineer".
+const ADDRESSES_INTERVIEWER_RE = /\b(?:I|I['’](?:m|ve|d|ll)|my|me)\b|\byou(?:['’]re| are) (?:\w+ly )?(?:hiring|looking|seeking|building|growing|scaling|expanding|trying|planning|asking|describing|solving|launching|running|after)\b|\byour (?:role|project)s? (?:needs?|requires?|calls|asks|centers|focuses|covers|owns)\b/i;
+
 function repairCandidatePerspective(sentence: string): { text: string; changed: boolean } {
   if (!/\byou(?:'?(?:ve|re|ll|d))?\b|\byour\b/i.test(sentence)) return { text: sentence, changed: false };
-  if (ADDRESSES_USER_RE.test(sentence)) return { text: sentence, changed: false };
+  if (ADDRESSES_USER_RE.test(sentence) || ADDRESSES_INTERVIEWER_RE.test(sentence)) return { text: sentence, changed: false };
   let out = sentence;
   for (const [re, rep] of SECOND_PERSON_REPAIRS) {
     re.lastIndex = 0;

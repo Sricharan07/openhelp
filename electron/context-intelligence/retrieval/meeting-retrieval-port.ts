@@ -142,6 +142,7 @@ export function createMeetingRetrievalPort(input: MeetingPortInput): RetrievalPo
  */
 export function combineRetrievalPorts(ports: RetrievalPort[]): RetrievalPort {
   return {
+    profile: (scope) => ports.flatMap((p) => p.profile?.(scope) ?? []),
     async retrieve(args) {
       const results = await Promise.all(ports.map(async (p) => {
         const timeoutMs = Math.max(1, args.decision.retrievalPlan.timeoutMs);

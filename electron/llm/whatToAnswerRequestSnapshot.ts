@@ -86,6 +86,8 @@ export interface WhatToAnswerRequestSnapshot {
   readonly v3Prompt?: {
     readonly system: string;
     readonly user: string;
+    /** The prompt is complete: append nothing but an active skill. */
+    readonly standalone?: true;
     readonly evidenceCount?: number;
     readonly answerability?: string;
     readonly fallbackUsed?: string;

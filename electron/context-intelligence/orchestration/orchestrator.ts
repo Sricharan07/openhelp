@@ -78,6 +78,9 @@ export interface AnswerRequest {
 }
 
 export interface RetrievalPort {
+  /** The user's résumé and target job as they wrote them. An interview answer always has
+   *  both: no wording of a question can leave the candidate without their own history. */
+  profile?(scope: EvidenceScope): EvidenceItem[];
   retrieve(input: {
     decision: Readonly<TurnDecision>;
   }): Promise<{ evidence: EvidenceItem[]; attempts: RetrievalAttemptTrace[] }>;

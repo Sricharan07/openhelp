@@ -177,6 +177,10 @@ const INTERACTIVE_CONNECT_TIMEOUT_MS = 4_000;
 // per-provider gate never fires before the single source-of-truth deadline. See the
 // openhelp text-provider registration for the full rationale.
 const OPENHELP_TEXT_TTFT_MS = 8_000;
+// Resume/JD parsing and meeting notes are long non-streamed replies: the gateway
+// sends nothing until the whole reply is ready and allows 120s (chatTimeoutMs in
+// backend/providers.mjs). Wait slightly longer, so its error arrives, not ours.
+const OPENHELP_LONG_REPLY_TIMEOUT_MS = 130_000;
 
 // ── Deterministic sampling for interview/coding answers (REPORT §22 D1) ──────
 // The text streaming methods previously used scattered temperatures (0.3/0.4/
@@ -3520,9 +3524,8 @@ let isMultimodal = !!(imagePaths?.length);
       if (name.startsWith('OpenHelp')) return 'openhelp';
       return name;
     };
-    // `opts.preferFast` retained for API compatibility; ordering no longer
-    // depends on it (the Gemini block always leads with flash-lite).
-    void opts;
+    // Ordering does not depend on `opts.preferFast` (the Gemini block always leads
+    // with flash-lite); it only keeps the OpenHelp call on its short timeout.
 
     // Priority 1: OpenAI
     if (this.openaiClient) {
@@ -3632,7 +3635,7 @@ let isMultimodal = !!(imagePaths?.length);
         // it runs its dedicated flash-lite→3.7-flash-only loop (3 cycles then
         // hard-fail) and NEVER falls through to MiniMax/Pro/Scout. Older servers
         // ignore the unknown field and route via their normal flash-first chain.
-        execute: () => this.generateWithOpenHelp(message, undefined, undefined, { purpose: 'extraction' })
+        execute: () => this.generateWithOpenHelp(message, undefined, undefined, { purpose: 'extraction', preferFast: opts?.preferFast })
       });
     }
 
@@ -3783,13 +3786,37 @@ let isMultimodal = !!(imagePaths?.length);
     return response.choices[0]?.message?.content || "";
   }
 
+  // Haiku 5.5 reads images up to 2576 px, and a smaller copy blurs the code in a
+  // screenshot. The gateway takes 4 MB per request, so when several large ones would
+  // not fit they all go at 1920 px. A 2-5 MB Retina PNG becomes a 200-500 KB JPEG.
+  private async openHelpImages(paths: string[] = []): Promise<{ mime_type: string; data: string }[]> {
+    const files = paths.filter(p => fs.existsSync(p));
+    const atMost = async (size: number) => {
+      const images: { mime_type: string; data: string }[] = [];
+      for (const p of files) {
+        try {
+          const data = await sharp(p).resize(size, size, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+          images.push({ mime_type: 'image/jpeg', data: data.toString('base64') });
+        } catch (err: any) {
+          console.warn('[LLMHelper] OpenHelp image compression failed, sending raw:', err.message);
+          const raw = await fs.promises.readFile(p);
+          if (raw.length > 500 * 1024) console.warn('[LLMHelper] Raw image too large to send, skipping:', p);
+          else images.push({ mime_type: 'image/png', data: raw.toString('base64') });
+        }
+      }
+      return images;
+    };
+    const images = await atMost(2576);
+    return images.reduce((total, { data }) => total + data.length, 0) <= 3_500_000 ? images : atMost(1920);
+  }
+
   /**
    * Non-streaming OpenAI generation with proper system/user separation
    */
   /**
-   * Routes AI generation through the OpenHelp API backend (Gemini-powered).
+   * Routes AI generation through the OpenHelp API backend.
    */
-  private async generateWithOpenHelp(userMessage: string, systemPrompt?: string, imagePaths?: string[], opts?: { purpose?: 'extraction' }): Promise<string> {
+  private async generateWithOpenHelp(userMessage: string, systemPrompt?: string, imagePaths?: string[], opts?: { purpose?: 'extraction'; preferFast?: boolean }): Promise<string> {
     this.assertOutboundScopes('openhelp', userMessage, imagePaths);
     // Prefer the in-memory field; fall back to CredentialsManager for the direct-routing path
     // where currentModelId === 'openhelp' but setOpenHelpKey() wasn't called yet.
@@ -3819,7 +3846,7 @@ let isMultimodal = !!(imagePaths?.length);
       headers['x-openhelp-key'] = openhelpKey;
     }
 
-    const body: any = { messages: [{ role: 'user', content: userMessage }] };
+    const body: any = { messages: [{ role: 'user', content: withTurnReminder(userMessage, systemPrompt) }] };
 
     // Signal fast mode so the server routes to Groq Llama 3.3 (text-only, key-rotated).
     // Only sent for text-only requests — server ignores it when images are present.
@@ -3837,35 +3864,8 @@ let isMultimodal = !!(imagePaths?.length);
 
     // Send images as a structured array so the server can build proper Gemini inlineData parts.
     // Embedding base64 in the text content would be truncated at 4000 chars and treated as text.
-    //
-    // Compress before sending: retina screenshots are 2-5 MB PNG; the OpenHelp API body limit
-    // is 4 MB. Resize to max 1920px (above the 1470px logical resolution of a MacBook Air, so
-    // no detail is lost) and encode as JPEG 85% — typically 200-250 KB per image.
-    // 4 screenshots × ~278KB base64 = ~1.1 MB, well within the 4 MB server limit.
-    if (imagePaths?.length) {
-      const images: { mime_type: string; data: string }[] = [];
-      for (const p of imagePaths) {
-        if (fs.existsSync(p)) {
-          try {
-            const compressed = await sharp(p)
-              .resize(1920, 1920, { fit: 'inside', withoutEnlargement: true })
-              .jpeg({ quality: 85 })
-              .toBuffer();
-            images.push({ mime_type: 'image/jpeg', data: compressed.toString('base64') });
-          } catch (compressErr: any) {
-            // Fallback: send raw if sharp fails (e.g. unsupported format)
-            console.warn('[LLMHelper] Image compression failed, sending raw:', compressErr.message);
-            const imageData = await fs.promises.readFile(p);
-            if (imageData.length > 500 * 1024) {
-              console.warn('[LLMHelper] Raw fallback image too large to send, skipping:', p);
-              continue;
-            }
-            images.push({ mime_type: 'image/png', data: imageData.toString('base64') });
-          }
-        }
-      }
-      if (images.length) body.images = images;
-    }
+    const images = await this.openHelpImages(imagePaths);
+    if (images.length) body.images = images;
     if (systemPrompt) body.system = systemPrompt;
     if (this.aiResponseLanguage && this.aiResponseLanguage !== 'English') {
       body.language = this.aiResponseLanguage; // 'auto' is forwarded — server handles it
@@ -3873,13 +3873,14 @@ let isMultimodal = !!(imagePaths?.length);
 
     // 8s hard cap: a `fetch failed` network error without this can stall the provider
     // waterfall for 25-30s before the OS-level TCP reset fires.
-    const timeoutMs = 8000;
+    const longReply = opts?.purpose === 'extraction' && !opts.preferFast;
+    const timeoutMs = longReply ? OPENHELP_LONG_REPLY_TIMEOUT_MS : 8000;
     // Overall-deadline signal covers BOTH connect AND the body read below. Without
     // a read-phase bound, a server that sends headers then hangs the body would
     // stall `response.json()` forever (the 8s fetch-signal only covers connect).
     // 45s is generous for a non-streaming completion body while still failing in
     // bounded time.
-    const OVERALL_DEADLINE_MS = 45_000;
+    const OVERALL_DEADLINE_MS = longReply ? OPENHELP_LONG_REPLY_TIMEOUT_MS : 45_000;
     const overallController = new AbortController();
     const overallTimer = setTimeout(() => overallController.abort(), OVERALL_DEADLINE_MS);
     let response: Response;
@@ -7055,7 +7056,7 @@ let isMultimodal = !!(imagePaths?.length);
         // streamWithOpenHelp → generateWithOpenHelp → sends fast_mode:true → server Groq pool
         console.log(`[LLMHelper] ⚡️ Groq Fast Text Mode Active (Streaming). Routing to OpenHelp server Groq pool...`);
         try {
-          yield* this.trackCommit(this.streamWithOpenHelp(userContent, finalSystemPrompt, undefined, abortSignal), commit);
+          yield* this.trackCommit(this.streamWithOpenHelp(userContent, finalSystemPrompt, undefined, abortSignal, undefined, routeOptions?.background), commit);
           return;
         } catch (e: any) {
           // This is the site the 2026-08-12 live capture hit: the server aborted
@@ -7243,7 +7244,7 @@ let isMultimodal = !!(imagePaths?.length);
         textProviders.push({
           id: 'openhelp', name: 'OpenHelp API', isLocal: false, priority: prio++,
           ttftTimeoutMs: OPENHELP_TEXT_TTFT_MS,
-          open: (sig) => this.streamWithOpenHelp(userContent, finalSystemPrompt, imagePaths, sig, INTERACTIVE_CONNECT_TIMEOUT_MS),
+          open: (sig) => this.streamWithOpenHelp(userContent, finalSystemPrompt, imagePaths, sig, INTERACTIVE_CONNECT_TIMEOUT_MS, routeOptions?.background),
         });
         // Fallback: Groq (key more commonly available than Gemini).
         if (this.groqClient) {
@@ -7406,7 +7407,7 @@ let isMultimodal = !!(imagePaths?.length);
     // to a different one rather than failing the answer.
     if (this.hasOpenHelp()) {
       try {
-        yield* this.trackCommit(this.streamWithOpenHelp(userContent, finalSystemPrompt, imagePaths, abortSignal), commit);
+        yield* this.trackCommit(this.streamWithOpenHelp(userContent, finalSystemPrompt, imagePaths, abortSignal, undefined, routeOptions?.background), commit);
         return;
       } catch (e: any) {
         if (commit.emitted) {
@@ -7475,7 +7476,7 @@ let isMultimodal = !!(imagePaths?.length);
    * Yields the full response in small word-batches so the UI typing effect still plays.
    * Throws on empty response so the fallback chain tries the next provider.
    */
-  private async * streamWithOpenHelp(userContent: string, systemPrompt?: string, imagePaths?: string[], abortSignal?: AbortSignal, connectTimeoutMs: number = INTERACTIVE_CONNECT_TIMEOUT_MS): AsyncGenerator<string, void, unknown> {
+  private async * streamWithOpenHelp(userContent: string, systemPrompt?: string, imagePaths?: string[], abortSignal?: AbortSignal, connectTimeoutMs: number = INTERACTIVE_CONNECT_TIMEOUT_MS, background: boolean = false): AsyncGenerator<string, void, unknown> {
     // ── REAL SSE STREAM (replaces the fake word-by-word simulation) ──────────
     // Previous implementation called generateWithOpenHelp() (blocking, waited for
     // the full response), then drip-fed words with setTimeout delays — pure theater.
@@ -7495,43 +7496,18 @@ let isMultimodal = !!(imagePaths?.length);
     if (!openhelpKey && !e2eLocalToken) throw new Error('OpenHelp API key not set');
 
     const body: Record<string, unknown> = {
-      messages: [{ role: 'user', content: userContent }],
+      messages: [{ role: 'user', content: withTurnReminder(userContent, systemPrompt) }],
       stream: true,
     };
     if (this.groqFastTextMode) body.fast_mode = true;
+    if (background) body.purpose = 'background';
     if (systemPrompt) body.system = systemPrompt;
     if (this.aiResponseLanguage && this.aiResponseLanguage !== 'English') {
       body.language = this.aiResponseLanguage; // 'auto' is forwarded — server handles it
     }
 
-    // Attach images — compress before sending (same as non-streaming generateWithOpenHelp).
-    // Retina screenshots are 2-5 MB PNG; the OpenHelp API body limit is 4 MB.
-    // Resize to max 1920px and encode as JPEG 85% — typically 200-250 KB per image.
-    // 4 screenshots × ~278KB base64 = ~1.1 MB, well within the 4 MB server limit.
-    if (imagePaths?.length) {
-      const images: { mime_type: string; data: string }[] = [];
-      for (const p of imagePaths) {
-        if (fs.existsSync(p)) {
-          try {
-            const compressed = await sharp(p)
-              .resize(1920, 1920, { fit: 'inside', withoutEnlargement: true })
-              .jpeg({ quality: 85 })
-              .toBuffer();
-            images.push({ mime_type: 'image/jpeg', data: compressed.toString('base64') });
-          } catch (compressErr: any) {
-            // Fallback: send raw if sharp fails (e.g. unsupported format)
-            console.warn('[LLMHelper] streamWithOpenHelp: image compression failed, sending raw:', compressErr.message);
-            const imageData = await fs.promises.readFile(p);
-            if (imageData.length > 500 * 1024) {
-              console.warn('[LLMHelper] streamWithOpenHelp: raw fallback image too large, skipping:', p);
-              continue;
-            }
-            images.push({ mime_type: 'image/png', data: imageData.toString('base64') });
-          }
-        }
-      }
-      if (images.length) body.images = images;
-    }
+    const images = await this.openHelpImages(imagePaths);
+    if (images.length) body.images = images;
 
     const endpointUrl = `${openHelpOrigin()}/v1/chat`;
     const requestId = makeRequestId('nat_stream');
@@ -9519,9 +9495,6 @@ let isMultimodal = !!(imagePaths?.length);
       }
     }
 
-    // ATTEMPT 1: OpenHelp API (if configured)
-    // Inner fetch timeout: 8s (AbortSignal.timeout in generateWithOpenHelp).
-    // Outer safety net: 10s — covers JSON parsing + any overhead after the fetch resolves.
     // A selected Claude model writes the summary like a selected OpenAI model
     // does (2026-10-20): with Claude selected and no Gemini/Groq key, every
     // post-meeting summary failed "after all fallback attempts".
@@ -9545,9 +9518,11 @@ let isMultimodal = !!(imagePaths?.length);
     if (this.hasOpenHelp()) {
       try {
         console.log(`[LLMHelper] Attempting OpenHelp API for summary...`);
+        // Long output nobody is waiting on, exactly like document extraction.
+        // Outer safety net covers JSON parsing after the fetch resolves.
         const text = await this.withTimeout(
-          this.generateWithOpenHelp(`Context:\n${context}`, systemPrompt),
-          10000,
+          this.generateWithOpenHelp(`Context:\n${context}`, systemPrompt, undefined, { purpose: 'extraction' }),
+          OPENHELP_LONG_REPLY_TIMEOUT_MS + 2_000,
           'OpenHelp Summary'
         );
         if (text.trim().length > 0) {

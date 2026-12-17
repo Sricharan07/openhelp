@@ -894,7 +894,7 @@ const App: React.FC = () => {
                       initial="initial"
                       animate="animate"
                       exit="exit"
-                      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
+                      className="fixed inset-0 z-[210] flex items-center justify-center bg-black/60 backdrop-blur-sm"
                       onClick={(event) => {
                         if (event.target !== event.currentTarget) return;
                         closeManagerPanel();
@@ -905,7 +905,7 @@ const App: React.FC = () => {
                         data-testid="manager-panel-host"
                         role="dialog"
                         aria-modal="true"
-                        aria-label={activeManagerPanel === 'modes' ? 'Modes Manager' : 'Profile Intelligence'}
+                        aria-label={activeManagerPanel === 'modes' ? 'Modes and documents' : 'Profile Intelligence'}
                         tabIndex={-1}
                         variants={managerCardVariants}
                         onClick={(event) => event.stopPropagation()}
@@ -928,8 +928,7 @@ const App: React.FC = () => {
                           {activeManagerPanel === 'modes' ? (
                             <ModesSettings
                               onClose={closeManagerPanel}
-                              isTrialActive={!!activeTrial}
-                              onOpenOpenHelpAPI={() => openSettingsExclusive('plans')}
+                              onOpenProfile={openProfileExclusive}
                             />
                           ) : (
                             <ProfileIntelligenceSettings

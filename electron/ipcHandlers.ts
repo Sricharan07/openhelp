@@ -29,10 +29,12 @@ import { TRIAL_SENTINEL_KEY, DOM_CONTEXT_MAX_CHARS } from './config/constants';
 import { AI_RESPONSE_LANGUAGES, ENGLISH_VARIANTS } from './config/languages';
 import { resolveCodingPromptSignals } from './llm/codingPromptSignals';
 import { isBareCodeRequest, looksLikeCodingAnswer, buildPriorCodingContextBlock as buildPriorCodingBlockForV3 } from './llm/codingFollowup';
-import { planAnswer, formatAnswerPlanForPrompt, isCodingAnswerType, validateAnswerStructure, validateProfileOutput, validateProfileEvidence, buildProfileRepairInstruction, raceStreamWithDeadline, firstUsefulDeadlineMs, LIVE_LOCAL_FIRST_USEFUL_TIMEOUT_MS, CODING_REGEN_ABORT_CHARS, isStealthEvasionQuestion, stripProfileTokensFromCoding, isBareFollowUp, isRefinementFollowUp, buildContextFreeClarification, sanitizeCandidateAnswer, acceptRepairedAnswer, CANDIDATE_VOICE_ANSWER_TYPES, detectAssistantVoiceMisfire, ASSISTANT_VOICE_ANSWER_TYPES, piTelemetry, classifyProviderError, detectExplicitCodingContract, isCodingContinuation, buildPriorCodingContextBlock, buildCodingContractPrompt, explicitContractProducesCode, CODING_VERIFICATION_INSTRUCTION, humanizeDirectiveFor, detectCorporateFiller, humanizeForAnswerType, appendStrictSpokenAnswerContract, assessSpokenAnswerContract, applySpeakabilityBudget, compressTechnicalConcept, checkCodeCompleteness, varySpokenOpening, type ExplicitCodingContract, type AnswerType } from './llm';
+import { planAnswer, formatAnswerPlanForPrompt, isCodingAnswerType, validateAnswerStructure, validateProfileOutput, validateProfileEvidence, buildProfileRepairInstruction, raceStreamWithDeadline, firstUsefulDeadlineMs, LIVE_LOCAL_FIRST_USEFUL_TIMEOUT_MS, CODING_REGEN_ABORT_CHARS, isStealthEvasionQuestion, stripProfileTokensFromCoding, isBareFollowUp, isRefinementFollowUp, buildContextFreeClarification, sanitizeCandidateAnswer, acceptRepairedAnswer, CANDIDATE_VOICE_ANSWER_TYPES, detectAssistantVoiceMisfire, ASSISTANT_VOICE_ANSWER_TYPES, piTelemetry, classifyProviderError, detectExplicitCodingContract, isCodingContinuation, buildPriorCodingContextBlock, buildCodingContractPrompt, explicitContractProducesCode, CODING_VERIFICATION_INSTRUCTION, humanizeDirectiveFor, detectCorporateFiller, humanizeForAnswerType, appendStrictSpokenAnswerContract, shouldHumanize, assessSpokenAnswerContract, applySpeakabilityBudget, compressTechnicalConcept, checkCodeCompleteness, varySpokenOpening, type ExplicitCodingContract, type AnswerType } from './llm';
 import { stripPriorAssistantTurns } from './llm/conversationHistoryPolicy';
 import { mintTurnId } from './llm/turnIdentity';
 import type { StreamRouteOptions } from './llm/streamContextPolicy';
+import { readInterviewMaterials } from './services/interviewMaterials';
+import { interviewModeToActivate } from './services/interviewMode';
 import { buildProfileJitPrompt } from './llm/ProfileJitPromptBuilder';
 import { decideSessionWritePolicy, type FinalGenerationMode, type SessionWriteDecision } from './llm/FinalAnswerGenerationPolicy';
 import { stripEmbeddedAnswerContract } from './llm/stripEmbeddedAnswerContract';
@@ -1244,6 +1246,9 @@ export function initializeIpcHandlers(appState: AppState): void {
               // is not built until much later in this handler, so this computes
               // the verdict directly from the message + active mode.
               codingTask: isCodingAnswerType(v3PromptAnswerType),
+              // An interviewer's question typed into chat is answered in the user's own
+              // voice; anything else typed here is for the assistant.
+              spokenAnswer: shouldHumanize(v3PromptAnswerType) ? {} : undefined,
               modeTemplateType: rawMode,
               modeUniqueId: modeInfo?.id ?? null,
               modeName: (modeInfo as any)?.name ?? null,
@@ -1422,7 +1427,9 @@ export function initializeIpcHandlers(appState: AppState): void {
             // Bug 003: V3 owns this turn end to end, so if the skill block is not
             // appended here it is injected nowhere at all.
             const v3SystemWithSkill = skillPromptBlock ? `${composed.system}\n\n## ACTIVE SKILL\n${skillPromptBlock}` : composed.system;
-            const v3SystemPrompt = appendStrictSpokenAnswerContract(v3SystemWithSkill, v3PromptAnswerType);
+            const v3SystemPrompt = composed.standalone
+              ? v3SystemWithSkill
+              : appendStrictSpokenAnswerContract(v3SystemWithSkill, v3PromptAnswerType);
             chatTrace.mark('context_build_completed', { path: 'v3' });
             chatTrace.mark('provider_request_started', { path: 'v3', ignoreKnowledgeMode: true });
             const v3Stream = llmHelper.streamChatWithOutcome(
@@ -5658,53 +5665,14 @@ export function initializeIpcHandlers(appState: AppState): void {
     app.exit(0);
   });
 
-  safeHandle('quit-and-install-update', async () => {
-    try {
-      console.log('[IPC] Quit and install update requested');
-      await appState.quitAndInstallUpdate();
-      return { success: true };
-    } catch (err: any) {
-      console.error('[IPC] quit-and-install-update failed:', err);
-      return { success: false, error: err.message };
-    }
-  });
+  // Updates: see electron/update/updates.ts. Progress arrives as 'update-state'.
+  safeHandle('app:version', () => app.getVersion());
+  safeHandle('update:state', () => appState.getUpdates()?.state() ?? null);
+  safeHandle('update:check', () => appState.getUpdates()?.check());
+  safeHandle('update:install', () => appState.getUpdates()?.install());
 
   safeHandle('delete-meeting', async (_, id: string) => {
     return DatabaseManager.getInstance().deleteMeeting(id);
-  });
-
-  safeHandle('check-for-updates', async () => {
-    try {
-      console.log('[IPC] Manual update check requested');
-      await appState.checkForUpdates();
-      return { success: true };
-    } catch (err: any) {
-      console.error('[IPC] check-for-updates failed:', err);
-      return { success: false, error: err.message };
-    }
-  });
-
-  safeHandle('download-update', async () => {
-    try {
-      console.log('[IPC] Download update requested');
-      await appState.downloadUpdate();
-      return { success: true };
-    } catch (err: any) {
-      console.error('[IPC] download-update failed:', err);
-      return { success: false, error: err.message };
-    }
-  });
-
-  // Whether this build can perform a real in-place auto-install + relaunch
-  // (signed macOS build, or any packaged Windows/Linux build). The renderer
-  // uses this to choose the in-app update flow vs. the manual download fallback.
-  safeHandle('get-can-auto-update', async () => {
-    try {
-      return { canAutoUpdate: appState.canAutoUpdate() };
-    } catch (err: any) {
-      console.error('[IPC] get-can-auto-update failed:', err);
-      return { canAutoUpdate: false };
-    }
   });
 
   // Window movement handlers
@@ -10928,6 +10896,8 @@ export function initializeIpcHandlers(appState: AppState): void {
         } catch (e) {
           console.warn('[IPC] profile:upload-resume: failed to auto-enable knowledge mode', e);
         }
+        await useInterviewMode();
+        materialsChanged();
         const activeResume = (orchestrator as any)?.activeResume?.structured_data ?? null;
         const factsReady = profileFactsReady(activeResume);
         console.log('[ProfileIntelligence] profileFactsReady', {
@@ -11018,24 +10988,63 @@ export function initializeIpcHandlers(appState: AppState): void {
     }
   });
 
+  // Both tiers in ONE transaction. Deleting only Tier 1 here left Tier 2's
+  // PII-bearing knowledge_cards orphaned — the user asked for their résumé
+  // to be removed and half of it stayed on disk. Tier 1 (premium
+  // KnowledgeDatabaseManager) and Tier 2 (this repo's DatabaseManager) wrap
+  // the SAME better-sqlite3 connection, so runInTransaction() is a genuine
+  // cross-tier rollback rather than call sequencing.
+  function deleteProfileDocument(kind: 'resume' | 'jd'): void {
+    const orchestrator = appState.getKnowledgeOrchestrator();
+    if (!orchestrator) throw new Error('Knowledge engine not initialized');
+    const { DocType } = require('../premium/electron/knowledge/types');
+    const { deleteProfileTransactional } = require('./services/knowledge/deleteProfileTransactional') as typeof import('./services/knowledge/deleteProfileTransactional');
+    deleteProfileTransactional(orchestrator, kind === 'resume' ? DocType.RESUME : DocType.JD, kind);
+  }
+
   safeHandle('profile:delete', async () => {
     try {
-      const orchestrator = appState.getKnowledgeOrchestrator();
-      if (!orchestrator) {
-        return { success: false, error: 'Knowledge engine not initialized' };
-      }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      // Both tiers in ONE transaction. Deleting only Tier 1 here left Tier 2's
-      // PII-bearing knowledge_cards orphaned — the user asked for their résumé
-      // to be removed and half of it stayed on disk. Tier 1 (premium
-      // KnowledgeDatabaseManager) and Tier 2 (this repo's DatabaseManager) wrap
-      // the SAME better-sqlite3 connection, so runInTransaction() is a genuine
-      // cross-tier rollback rather than call sequencing.
-      const { deleteProfileTransactional } = require('./services/knowledge/deleteProfileTransactional') as typeof import('./services/knowledge/deleteProfileTransactional');
-      deleteProfileTransactional(orchestrator, DocType.RESUME, 'resume');
+      deleteProfileDocument('resume');
+      materialsChanged();
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message };
+    }
+  });
+
+  // The home screen's card: what this interview has, and clearing it for the next one.
+  // See services/interviewMaterials.ts.
+  const interviewMaterials = () => {
+    const { ModesManager } = require('./services/ModesManager') as typeof import('./services/ModesManager');
+    return readInterviewMaterials(appState.getKnowledgeOrchestrator()?.getProfileData() ?? null, ModesManager.getInstance());
+  };
+  const isIngesting = (kind: 'resume' | 'jd') => Boolean(appState.getKnowledgeOrchestrator()?.isIngesting?.(kind));
+  const materialsChanged = () => appState.broadcast('interview-materials-changed');
+
+  safeHandle('interview:materials', async () => ({
+    ...interviewMaterials(),
+    reading: { resume: isIngesting('resume'), job: isIngesting('jd') },
+  }));
+
+  safeHandle('interview:next', async (_, { keepResume }: { keepResume: boolean }) => {
+    try {
+      if (appState.getIsMeetingActive()) return { success: false, error: 'End the current session first.' };
+      if (isIngesting('resume') || isIngesting('jd')) {
+        return { success: false, error: 'A file is still being read. Try again in a moment.' };
+      }
+      const { ModesManager } = require('./services/ModesManager') as typeof import('./services/ModesManager');
+      const { modeId, documents } = interviewMaterials();
+      deleteProfileDocument('jd');
+      if (!keepResume) deleteProfileDocument('resume');
+      for (const file of documents) ModesManager.getInstance().deleteReferenceFile(file.id);
+      appState.getKnowledgeOrchestrator()?.resetNegotiationSession?.();
+      // Also clears the last session's conversation, so no answer can refer back to it.
+      return await activateMode(modeId);
+    } catch (error: any) {
+      console.error('[IPC] interview:next error:', error);
+      return { success: false, error: error.message };
+    } finally {
+      materialsChanged();
     }
   });
 
@@ -11135,6 +11144,8 @@ export function initializeIpcHandlers(appState: AppState): void {
         } catch (e) {
           console.warn('[IPC] profile:upload-jd: failed to auto-enable knowledge mode', e);
         }
+        await useInterviewMode();
+        materialsChanged();
       }
       return result;
     } catch (error: any) {
@@ -11145,15 +11156,8 @@ export function initializeIpcHandlers(appState: AppState): void {
 
   safeHandle('profile:delete-jd', async () => {
     try {
-      const orchestrator = appState.getKnowledgeOrchestrator();
-      if (!orchestrator) {
-        return { success: false, error: 'Knowledge engine not initialized' };
-      }
-      const { DocType } = require('../premium/electron/knowledge/types');
-      // Same cross-tier transaction as profile:delete above — see the comment
-      // there for why a Tier-1-only delete is a partial delete.
-      const { deleteProfileTransactional } = require('./services/knowledge/deleteProfileTransactional') as typeof import('./services/knowledge/deleteProfileTransactional');
-      deleteProfileTransactional(orchestrator, DocType.JD, 'jd');
+      deleteProfileDocument('jd');
+      materialsChanged();
       return { success: true };
     } catch (error: any) {
       return { success: false, error: error.message };
@@ -12151,7 +12155,21 @@ export function initializeIpcHandlers(appState: AppState): void {
     }
   });
 
-  safeHandle('modes:set-active', async (_, id: string | null) => {
+  safeHandle('modes:set-active', async (_, id: string | null) => activateMode(id));
+
+  // A resume or job description only reaches answers in an interview mode, so
+  // adding one leaves the default General mode. See interviewMode.ts.
+  async function useInterviewMode(): Promise<void> {
+    try {
+      const { ModesManager } = require('./services/ModesManager') as typeof import('./services/ModesManager');
+      const id = interviewModeToActivate(ModesManager.getInstance().getModes(), appState.getIsMeetingActive());
+      if (id) await activateMode(id);
+    } catch (e) {
+      console.warn('[IPC] could not turn on an interview mode after the upload', e);
+    }
+  }
+
+  async function activateMode(id: string | null): Promise<{ success: boolean; error?: string }> {
     try {
       // Allow clearing (null) or setting general mode without pro; all other modes require pro
       const { ModesManager } = require('./services/ModesManager');
@@ -12279,7 +12297,7 @@ export function initializeIpcHandlers(appState: AppState): void {
       console.error('[IPC] modes:set-active error:', e);
       return { success: false, error: e.message };
     }
-  });
+  }
 
   // PI v3 (W3): per-file index status for the Modes Manager UI badges.
   safeHandle('modes:get-reference-file-status', async (_, modeId: string) => {
@@ -12330,6 +12348,7 @@ export function initializeIpcHandlers(appState: AppState): void {
           });
         },
       });
+      materialsChanged();
       return { success: true, file };
     } catch (error: any) {
       const ext = path.extname(String(selectedPath || '')).toLowerCase();
@@ -12345,6 +12364,7 @@ export function initializeIpcHandlers(appState: AppState): void {
     try {
       const { ModesManager } = require('./services/ModesManager');
       ModesManager.getInstance().deleteReferenceFile(id);
+      materialsChanged();
       return { success: true };
     } catch (e: any) {
       console.error('[IPC] modes:delete-reference-file error:', e);

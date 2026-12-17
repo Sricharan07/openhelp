@@ -1,10 +1,4 @@
-import React from 'react';
-
-// Compatibility source for open-source builds where the full premium
-// settings surface is not present. Keep the loader acyclic and render nothing
-// rather than importing the public shim back through src/premium.
-export const ModesSettings: React.FC = () => null;
-export default ModesSettings;
+export { default, default as ModesSettings } from '../../src/components/settings/ModesSettings';
 
 // Keep the display calculation independently safe for older consumers whose
 // backend omitted content from an upload response.
