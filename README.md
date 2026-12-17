@@ -76,9 +76,12 @@ before publishing. Never embed invites, signing keys or provider secrets.
 2. Run the Build OpenHelp pilot workflow. It packages Mac arm64, Mac x64 and
    Windows x64 on native runners, and lets the Windows app update itself.
 3. On a Mac with the Developer ID certificate, download the results into one
-   folder, then sign, notarize and pack the Mac apps:
+   folder, then sign, notarize and pack the Mac apps. Apple's notary service
+   needs an App Store Connect team key with the Developer role:
 
 ```sh
+export APPLE_API_KEY=~/.appstoreconnect/private_keys/AuthKey_KEYID.p8
+export APPLE_API_KEY_ID=KEYID APPLE_API_ISSUER=ISSUER_ID
 gh run download RUN_ID --dir installers && mv installers/*/* installers/
 node scripts/release-mac.mjs installers
 ```

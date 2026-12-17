@@ -7,8 +7,9 @@
  * Each app is signed and notarized, then packed again as a ZIP (for updates) and a DMG (for
  * people). latest-mac.yml and SHA256SUMS.txt are written next to them.
  *
- * Notarization uses the keychain profile in APPLE_KEYCHAIN_PROFILE, "openhelp-notary" by
- * default. Store it once with `xcrun notarytool store-credentials openhelp-notary`.
+ * Notarization uses the App Store Connect key in APPLE_API_KEY (a file path),
+ * APPLE_API_KEY_ID and APPLE_API_ISSUER. Without one it uses the keychain profile in
+ * APPLE_KEYCHAIN_PROFILE, "openhelp-notary" by default.
  * OPENHELP_SKIP_NOTARIZE=1 tries everything else. Such files are not for release.
  */
 import { execFileSync } from 'node:child_process';
@@ -27,6 +28,13 @@ export function mergeFeeds(arm64, x64) {
   return arm64.replace(files(arm64), () => files(arm64) + files(x64));
 }
 
+/** How to sign in to Apple's notary service. The same choice as notarize.js makes. */
+export function notaryLogin(env) {
+  if (!env.APPLE_API_KEY || !env.APPLE_API_KEY_ID) return ['--keychain-profile', env.APPLE_KEYCHAIN_PROFILE];
+  const issuer = env.APPLE_API_ISSUER ? ['--issuer', env.APPLE_API_ISSUER] : [];
+  return ['--key', env.APPLE_API_KEY, '--key-id', env.APPLE_API_KEY_ID, ...issuer];
+}
+
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 async function main(folder) {
@@ -37,9 +45,10 @@ async function main(folder) {
   const run = (command, ...args) => execFileSync(command, args, { stdio: 'inherit', cwd: root });
 
   const skip = process.env.OPENHELP_SKIP_NOTARIZE === '1';
-  const profile = process.env.APPLE_KEYCHAIN_PROFILE ||= 'openhelp-notary';
+  process.env.APPLE_KEYCHAIN_PROFILE ||= 'openhelp-notary';
+  const login = notaryLogin(process.env);
   // Asked first: signing and packing take a while.
-  if (!skip) execFileSync('xcrun', ['notarytool', 'history', '--keychain-profile', profile], { stdio: ['ignore', 'ignore', 'inherit'] });
+  if (!skip) execFileSync('xcrun', ['notarytool', 'history', ...login], { stdio: ['ignore', 'ignore', 'inherit'] });
   const identity = process.env.OPENHELP_SIGN_IDENTITY
     || /"(Developer ID Application: [^"]+)"/.exec(execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }))?.[1];
   if (!identity) throw new Error('No Developer ID Application certificate in this keychain');
@@ -73,7 +82,7 @@ async function main(folder) {
       run('hdiutil', 'create', '-volname', 'OpenHelp', '-srcfolder', path.join(work, 'dmg'), '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg);
       run('codesign', '--sign', identity, '--timestamp', dmg);
       if (!skip) {
-        run('xcrun', 'notarytool', 'submit', dmg, '--keychain-profile', profile, '--wait');
+        run('xcrun', 'notarytool', 'submit', dmg, ...login, '--wait');
         await stapleWithRetry(dmg);
         run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', '--verbose', dmg);
         run('spctl', '--assess', '--type', 'execute', '--verbose', app);
