@@ -827,6 +827,12 @@ export class SessionTracker {
         return `<answer_retrieval_scope current_session_id="${currentSessionId}" allow_past_meetings="false">\n${epoch}${live}\n</answer_retrieval_scope>`;
     }
 
+    /** The same session as plain speech, for an answer the user will say out loud. */
+    getSpokenConversation(): string {
+        return [...this.transcriptEpochSummaries.map(summary => `Earlier: ${summary}`), this.liveTimeline.formatConversation()]
+            .filter(Boolean).join('\n');
+    }
+
     recordLiveScreen(text: string, metadata?: Record<string, string | number | boolean>): void {
         this.liveTimeline.append({ kind: 'screen', actor: 'system', text, metadata });
         void this.compactTranscriptIfNeeded().catch(e =>

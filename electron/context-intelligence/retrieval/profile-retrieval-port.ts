@@ -35,7 +35,7 @@
 import type { EvidenceScope, SourceType } from '../contracts/types';
 import type { RetrievalPort } from '../orchestration/orchestrator';
 import { createLegacyRetrievalPort } from './legacy-retrieval-port';
-import type { LegacyChunk } from './legacy-adapter';
+import { adaptLegacyChunks, type LegacyChunk } from './legacy-adapter';
 import { Bm25Index, DEFAULT_BM25 } from './bm25';
 
 /**
@@ -505,6 +505,9 @@ interface PortChunk {
   policyOnly?: boolean;
 }
 
+/** About five pages. Beyond this, retrieval still finds the passages a question needs. */
+const WHOLE_DOCUMENT_CHARS = 15_000;
+
 /** Squash an unbounded BM25 score into the 0..1 band the mode/meeting ports
  *  score in, so combineRetrievalPorts' global sort compares like with like. */
 const squash = (bm25: number): number => (bm25 <= 0 ? 0 : bm25 / (bm25 + 1.5));
@@ -597,8 +600,9 @@ export function createProfileRetrievalPort(input: ProfilePortInput): RetrievalPo
 
   if (sourceTypes.size === 0) return null;
 
-  return createLegacyRetrievalPort({
-    registry: { sourceTypes, activeVersions, chunkVersions, sourceScopes },
+  const registry = { sourceTypes, activeVersions, chunkVersions, sourceScopes };
+  const port = createLegacyRetrievalPort({
+    registry,
     retrieve: async (query: string, opts: { topK: number }): Promise<LegacyChunk[]> => {
       const index = new Bm25Index(chunks.map((c, i) => ({ id: String(i), text: `${c.section} ${c.text}` })), DEFAULT_BM25);
       const bm25ById = new Map(index.score(query).map((s) => [s.id, s.score]));
@@ -652,4 +656,17 @@ export function createProfileRetrievalPort(input: ProfilePortInput): RetrievalPo
         }));
     },
   });
+  return {
+    ...port,
+    profile: (scope) => adaptLegacyChunks(input.docs
+      .filter((d) => sourceTypes.has(d.sourceId) && d.kind !== 'fact')
+      .map((d) => {
+        const text = str(d.rawText) || chunks.filter((c) => c.sourceId === d.sourceId).map((c) => c.text).join('\n');
+        return {
+          // -1: the document itself, so its id never equals one of its passages.
+          sourceId: d.sourceId, fileName: d.fileName, chunkIndex: -1, text: text.slice(0, WHOLE_DOCUMENT_CHARS),
+          metadata: { whole: text.length <= WHOLE_DOCUMENT_CHARS },
+        };
+      }), { scope, ...registry }).evidence,
+  };
 }

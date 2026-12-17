@@ -8,10 +8,12 @@ questions using context you choose to share.
 
 [Download OpenHelp](https://openhelp.vibefail.wtf/) or see [GitHub Releases](https://github.com/Sricharan07/openhelp/releases).
 The pilot offers a personal invite on first launch. Choose Continue without
-an invite to use local models or your own providers instead. The current
-[Mac installers](https://github.com/Sricharan07/openhelp/releases/tag/v0.1.0-mac.1)
-are signed and notarized. The Windows pilot is unsigned. Verify checksums
-before installing.
+an invite to use local models or your own providers instead. The Mac
+installers are signed and notarized. The Windows installer is unsigned.
+Verify checksums before installing.
+
+From version 0.2.0 the app updates itself. It downloads a new version in the
+background, never during a session, and the next launch is the new version.
 
 Use local speech recognition and Ollama, or connect your own model and
 transcription providers. The desktop client does not require an OpenHelp account.
@@ -64,10 +66,29 @@ only for features you use.
 | `npm run test:electron` | Bundle Electron and run the service and audio tests |
 | `npm run app:build` | Package the desktop client locally |
 
-The manual Build OpenHelp pilot workflow packages Mac arm64, Mac x64 and
-Windows x64 on native runners. It creates a draft prerelease on main only
-after all three pass the packaged asset checks. Review the draft and checksums
+### Release a new version
+
+Every installed copy moves to the newest GitHub release by itself, so test
 before publishing. Never embed invites, signing keys or provider secrets.
+
+1. Set the version in `package.json` with `npm version --no-git-tag-version`,
+   and push.
+2. Run the Build OpenHelp pilot workflow. It packages Mac arm64, Mac x64 and
+   Windows x64 on native runners, and lets the Windows app update itself.
+3. On a Mac with the Developer ID certificate, download the results into one
+   folder, then sign, notarize and pack the Mac apps:
+
+```sh
+gh run download RUN_ID --dir installers && mv installers/*/* installers/
+node scripts/release-mac.mjs installers
+```
+
+4. Create the release with every file in that folder. It must be the latest
+   release, not a prerelease, or installed copies will not find it:
+
+```sh
+gh release create v1.2.3 installers/OpenHelp-* installers/latest*.yml installers/SHA256SUMS.txt --latest
+```
 
 Use synthetic examples for regression tests. Do not contribute real meeting
 transcripts, profiles, documents, voice samples or credentials.

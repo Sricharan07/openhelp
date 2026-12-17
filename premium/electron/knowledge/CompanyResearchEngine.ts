@@ -1,9 +1,6 @@
-type GenerateContentFn = (contents: Array<{ text: string }>) => Promise<string>;
+import { extractJsonObject } from '../../../electron/services/meeting/generateStructured';
 
-const parseJson = (raw: string): any => {
-  try { return JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
-  catch { return null; }
-};
+type GenerateContentFn = (contents: Array<{ text: string }>) => Promise<string>;
 
 export class CompanyResearchEngine {
   public searchProvider: any = null;
@@ -38,7 +35,7 @@ export class CompanyResearchEngine {
     const raw = await this.generateContentFn([{
       text: `Return a concise JSON company dossier for ${company}. Use only the supplied search material and job context.\nSearch: ${JSON.stringify(sources)}\nJob: ${JSON.stringify(context)}`,
     }]);
-    const dossier = parseJson(raw);
+    const dossier = extractJsonObject(raw) as any;
     if (!dossier) return cached?.dossier ?? null;
     dossier.degraded = sources.length === 0;
     this.db?.saveDossier?.(company, dossier, sources);

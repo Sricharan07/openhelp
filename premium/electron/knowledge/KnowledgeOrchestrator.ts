@@ -8,6 +8,7 @@ import { classifyIntentWithContext, isGenericKnowledgeQuestion } from './IntentC
 import { buildCandidateProfileBlock, buildGroundingBlock, buildTargetJobBlock } from './ProfileContextBuilder';
 import { coerceSkills, detectSkillCategories, flattenSkills } from './skillsUtil';
 import { isProfileGroundingV2Enabled } from '../../../electron/llm/profileGroundingV2';
+import { extractJsonObject } from '../../../electron/services/meeting/generateStructured';
 import { isIntelligenceFlagEnabled } from '../../../electron/intelligence/intelligenceFlags';
 import {
   ContextNode,
@@ -30,17 +31,32 @@ const MAX_REEMBED_PASSES = 5;
 const QUERY_EMBED_BUDGET_MS = 1_200;
 const MAX_CONTEXT_CHARS = 12_000;
 
-const cleanJson = (raw: string): string => raw
-  .trim()
-  .replace(/^```(?:json)?\s*/i, '')
-  .replace(/\s*```$/, '');
-
-const safeParse = <T>(raw: string | null | undefined, fallback: T): T => {
-  if (!raw) return fallback;
-  try { return JSON.parse(cleanJson(raw)) as T; } catch { return fallback; }
-};
+// Models sometimes wrap the JSON in a code fence or add a note around it.
+const safeParse = <T>(raw: string | null | undefined, fallback: T): T =>
+  (extractJsonObject(raw ?? '') as T | null) ?? fallback;
 
 const arrayOrEmpty = <T = any>(value: unknown): T[] => Array.isArray(value) ? value : [];
+
+// What the model is asked to return. The app reads these names and no others
+// (renderProfileSections), so a field missing here is a fact the answers never see.
+const RESUME_SHAPE = `{
+  "identity": {"name", "email", "phone", "location", "linkedin", "github", "website", "summary"},
+  "skills": ["..."],
+  "experience": [{"company", "role", "start_date", "end_date": "Present" for the current job, "bullets": ["..."]}],
+  "projects": [{"name", "description", "technologies": ["..."], "highlights": ["..."], "url"}],
+  "education": [{"degree", "field", "institution", "gpa", "start_date", "end_date"}],
+  "achievements": [{"title", "description"}],
+  "certifications": ["..."],
+  "leadership": [{"title", "description"}]
+}
+Copy bullets and highlights word for word.`;
+const JD_SHAPE = `{
+  "title", "company", "location", "level", "employment_type",
+  "description_summary": what the company does and what the role owns, in two or three sentences,
+  "requirements": ["..."], "nice_to_haves": ["..."], "responsibilities": ["..."],
+  "technologies": ["..."], "keywords": ["..."],
+  "compensation_hint", "min_years_experience": a number
+}`;
 
 const normalizeResume = (value: any, rawText: string): any => {
   const resume = value && typeof value === 'object' ? { ...value } : {};
@@ -52,10 +68,9 @@ const normalizeResume = (value: any, rawText: string): any => {
     : { name: '', email: '', phone: '', location: '', linkedin: '', github: '', website: '', summary: '' };
   resume.skills = coerceSkills(resume.skills);
   resume.skills_flat = flattenSkills(resume.skills);
-  // The extraction prompt names only top-level fields, so models often return
-  // title/dates/highlights. Retrieval and profile intelligence read
-  // role/start_date/bullets; without this mapping every job renders as a bare
-  // company name (2026-10-05 LangChain resume).
+  // A model can still answer with title/dates/highlights. Retrieval and profile
+  // intelligence read role/start_date/bullets; without this mapping such a job
+  // renders as a bare company name (2026-10-05 LangChain resume).
   resume.experience = arrayOrEmpty(resume.experience).map((entry: any) => {
     const [from, to] = typeof entry?.dates === 'string' ? entry.dates.split(/\s+(?:to|[-–—])\s+/) : [];
     const bullets = arrayOrEmpty(entry?.bullets);
@@ -333,12 +348,10 @@ export class KnowledgeOrchestrator {
       }
       let structured: any;
       if (this.generateContentFn) {
-        const schema = type === DocType.RESUME
-          ? 'identity, skills, experience, projects, education, achievements, certifications, leadership'
-          : 'title, company, location, level, requirements, technologies, keywords, compensation_hint, min_years_experience';
+        const shape = type === DocType.RESUME ? RESUME_SHAPE : JD_SHAPE;
         try {
           const label = type === DocType.RESUME ? 'resume' : 'job description';
-          const raw = await this.generateContentFn([{ text: `Extract this ${label} into strict JSON with fields: ${schema}. Do not invent facts.\n\n${extracted.content}` }]);
+          const raw = await this.generateContentFn([{ text: `Extract this ${label} into strict JSON of exactly this shape, leaving out what it does not say: ${shape} Do not invent facts.\n\n${extracted.content}` }]);
           structured = safeParse<any>(raw, null);
         } catch (error) {
           if (/^(?:off|false|0|disabled)$/i.test(process.env.PI_HEURISTIC_EXTRACTION ?? '')) throw error;
@@ -442,6 +455,9 @@ export class KnowledgeOrchestrator {
   }
 
   refreshCache(): void {
+    // Written for the resume and job before this change.
+    this.negotiationScript = null;
+    this.coverLetter = null;
     this.activeResume = this.db.getDocumentByType(DocType.RESUME);
     this.activeJD = this.db.getDocumentByType(DocType.JD);
     if (this.activeResume?.structured_data) {

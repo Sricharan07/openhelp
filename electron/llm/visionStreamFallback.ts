@@ -411,8 +411,8 @@ export async function* openHedged(
 /**
  * Run the streaming vision fallback over an already-ordered provider list.
  * Yields content tokens from the first provider that produces a first chunk.
- * Throws only when every provider fails pre-commit (the caller turns that into
- * a graceful user-facing message).
+ * Throws when every provider fails pre-commit (the caller turns that into a
+ * graceful user-facing message), and when the committed provider stops part-way.
  */
 export async function* runStreamingVisionFallback(
   orderedProviders: VisionStreamProvider[],
@@ -509,7 +509,9 @@ export async function* runStreamingVisionFallback(
             next = await Promise.race([nextChunk, stall]);
           } catch (drainErr: any) {
             warn(`[Vision] ${provider.name} interrupted mid-stream after commit: ${drainErr?.message || drainErr}`);
-            return; // partial answer already delivered; do not duplicate via another provider
+            // Only part of an answer was delivered. Another provider would repeat it, so
+            // none is tried, but the caller has to know that this is not a whole answer.
+            throw drainErr;
           } finally {
             if (stallTimer) clearTimeout(stallTimer);
           }
@@ -517,10 +519,10 @@ export async function* runStreamingVisionFallback(
           if (typeof next.value === 'string' && next.value.length > 0) yield next.value;
         }
       } catch (err: any) {
-        // A throw after commit (e.g. consumer .throw()) must NOT trigger fallback.
-        if (committed) return;
         // An outer cancel mid-attempt isn't the provider's fault — don't penalize it.
         if (abortSignal?.aborted) return;
+        // A throw after commit (e.g. consumer .throw()) must NOT trigger fallback.
+        if (committed) throw err;
 
         // Pre-commit failure → safe to retry / fall back silently.
         const timedOut = ctrl.signal.aborted;

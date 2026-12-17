@@ -106,45 +106,6 @@ try {
   // auto-reload handler recovers it.
 }
 
-/**
- * Whether THIS build carries a real Developer ID signature.
- *
- * The signed release path (`electron-builder.signed.cjs`) bakes
- * `openhelpSigned: true` into the packaged app's package.json via
- * `extraMetadata`. The default/dev build leaves it absent. We read the flag
- * once from the bundled package.json (inside the asar) and cache it.
- *
- * This is the "build flag" half of the auto-install gate — see canAutoInstall().
- */
-let _cachedSignedBuild: boolean | null = null
-function isSignedBuild(): boolean {
-  if (_cachedSignedBuild !== null) return _cachedSignedBuild
-  try {
-    const pkgPath = path.join(app.getAppPath(), 'package.json')
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'))
-    _cachedSignedBuild = pkg?.openhelpSigned === true
-  } catch {
-    _cachedSignedBuild = false
-  }
-  return _cachedSignedBuild
-}
-
-/**
- * Whether this build can perform a real in-place auto-install + relaunch.
- *
- *  - Dev (not packaged): never — electron-updater no-ops in dev anyway.
- *  - Windows / Linux packaged: yes — NSIS/AppImage updaters relaunch fine
- *    without a macOS-style code signature.
- *  - macOS packaged: only when signed — Squirrel.Mac refuses to swap and
- *    relaunch an app that lacks a valid Developer ID signature, so an unsigned
- *    macOS build must fall back to the manual "open the download" flow.
- */
-function canAutoInstall(): boolean {
-  if (!app.isPackaged) return false
-  if (process.platform === 'darwin') return isSignedBuild()
-  return true
-}
-
 // Handle stdout/stderr errors at the process level to prevent EIO crashes
 // This is critical for Electron apps that may have their terminal detached
 process.stdout?.on?.('error', () => { });
@@ -1316,6 +1277,10 @@ import { NativeOomTrace } from './utils/NativeOomTrace'
 import { setStealthHookAvailabilityProvider } from './utils/windowsFocusPolicy'
 import { protectedWindowsExcludedFromCapture } from './utils/protectedCapturePolicy'
 import { ensureNativeModuleAbi } from './utils/nativeModuleGuard'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+import { autoUpdater, CancellationToken } from 'electron-updater'
+import { createUpdates, whyNoUpdates, type Updates } from './update/updates'
 
 // Opt-in only: this trace writes allowlisted process metadata and IPC byte estimates
 // for a copied-profile native OOM investigation. It is inert unless explicitly enabled.
@@ -1381,10 +1346,7 @@ export class AppState {
   }
 
   private tray: Tray | null = null
-  private updateAvailable: boolean = false
-  private updateDownloadState: 'idle' | 'available' | 'downloading' | 'downloaded' = 'idle'
-  private updateDownloadPromise: Promise<unknown> | null = null
-  private downloadedUpdateInfo: any = null
+  private updates: Updates | null = null
   private disguiseMode: 'terminal' | 'settings' | 'activity' | 'none' = 'none'
 
   // View management
@@ -2136,7 +2098,7 @@ export class AppState {
     // this.setupSystemAudioPipeline()
 
     // Initialize Auto-Updater
-    this.setupAutoUpdater()
+    void this.setupAutoUpdater()
 
     this.startStabilityHeartbeat();
     this.startNativeOomTraceSampling();
@@ -2415,6 +2377,7 @@ export class AppState {
 
   private broadcastMeetingState(): void {
     this.broadcast('meeting-state-changed', { isActive: this.isMeetingActive });
+    this.updates?.sessionChanged();
   }
 
   // Public so the reference-file upload IPC handler can kick a retry for a
@@ -2766,98 +2729,33 @@ export class AppState {
     }
   }
 
-  private setupAutoUpdater(): void {
-    console.log("[AutoUpdater] Disabled in this community build");
+  private async setupAutoUpdater(): Promise<void> {
+    const settings = SettingsManager.getInstance();
+    this.updates = createUpdates({
+      updater: autoUpdater,
+      version: app.getVersion(),
+      off: await whyNoUpdates({
+        platform: process.platform,
+        exe: app.getPath('exe'),
+        packaged: app.isPackaged,
+        env: process.env,
+        describeSignature: async (bundle) =>
+          (await promisify(execFile)('/usr/bin/codesign', ['--display', '--verbose=2', bundle], { timeout: 10_000 })).stderr,
+      }),
+      newToken: () => new CancellationToken(),
+      inSession: () => this.isMeetingActive || this._isDraining,
+      changed: (state) => this.broadcast('update-state', state),
+      remembered: () => settings.get('readyUpdate'),
+      remember: (update) => { settings.set('readyUpdate', update); },
+      setQuitting: (quitting) => this.setQuitting(quitting),
+    });
+    this.broadcast('update-state', this.updates.state());
+    this.updates.check();
+    setInterval(() => this.updates?.check(), 60 * 60 * 1000).unref();
   }
 
-  private async checkForUpdatesManual(): Promise<void> {
-    this.broadcast("update-not-available", { disabled: true, reason: "private_fork" });
-  }
-
-  private isVersionNewer(current: string, latest: string): boolean {
-    // EC-01 fix: strip pre-release suffixes (e.g. "2.1.0-beta.1" → "2.1.0")
-    // before splitting so Number() never returns NaN on comparison.
-    const stripPre = (v: string) => v.replace(/-.*$/, '');
-    const c = stripPre(current).split('.').map(Number);
-    const l = stripPre(latest).split('.').map(Number);
-
-    for (let i = 0; i < 3; i++) {
-      const cv = c[i] || 0;
-      const lv = l[i] || 0;
-      if (lv > cv) return true;
-      if (lv < cv) return false;
-    }
-    // F-708: same equal-after-stripping case as isRealUpgrade — a prerelease is
-    // older than the stable of the same version, so beta -> stable is newer.
-    if (/-/.test(current) && !/-/.test(latest)) return true;
-    return false;
-  }
-
-  /**
-   * PHASE-2A: Is `remote` strictly newer than `current` (both semver-ish)?
-   *
-   * Used as the GATE on the production autoUpdater path so a stale or repointed
-   * `latest.yml` can never invite the user to "update" to a version <= theirs.
-   *
-   * Rules:
-   *   - Accept only well-formed X[.Y[.Z[.B]]] (digits). Anything else → false.
-   *   - Leading 'v' (e.g. "v2.8.0") and pre-release suffixes ("2.8.0-beta.1") are
-   *     stripped before comparison so a stable build never accepts a beta as a
-   *     downgrade (and vice versa).
-   *   - Strict greater-than. Equal or older → false.
-   */
-  static isRealUpgrade(current: string, remote: string): boolean {
-    const stripPre = (v: string) => v.replace(/^v/, '').replace(/-.*$/, '')
-    const parse = (v: string): number[] | null => {
-      const parts = stripPre(v).split('.')
-      if (parts.length < 1 || parts.length > 4) return null
-      const out: number[] = []
-      for (const p of parts) {
-        if (!/^\d+$/.test(p)) return null
-        const n = parseInt(p, 10)
-        if (!Number.isFinite(n) || n < 0) return null
-        out.push(n)
-      }
-      // Pad to 4 parts for stable comparison (major.minor.patch.build).
-      while (out.length < 4) out.push(0)
-      return out
-    }
-    const c = parse(current)
-    const r = parse(remote)
-    if (!c || !r) return false
-    for (let i = 0; i < 4; i++) {
-      if (r[i] > c[i]) return true
-      if (r[i] < c[i]) return false
-    }
-    // F-708: numerically equal after stripping pre-release suffixes. Stripping
-    // BOTH operands makes 2.1.0-beta.2 -> 2.1.0 compare equal, so a user on a
-    // prerelease was told "update not available" for the matching stable and
-    // stayed stuck until the next minor. Prereleases DO ship here (tags
-    // v2.1.0-beta.1/.2, generateUpdatesFilesForAllChannels: true).
-    // A prerelease is by definition older than the stable of the same version,
-    // so prerelease -> stable is a real upgrade. Every other equal case
-    // (stable -> stable, stable -> prerelease, prerelease -> same prerelease)
-    // stays false, preserving the downgrade protection this method exists for.
-    const isPre = (v: string) => /-/.test(v.replace(/^v/, ''))
-    if (isPre(current) && !isPre(remote)) return true
-    return false
-  }
-
-  public async quitAndInstallUpdate(): Promise<void> {
-    console.log("[AutoUpdater] Install disabled in this community build");
-  }
-
-  /** Whether this build can do a real in-place auto-install (see canAutoInstall()). */
-  public canAutoUpdate(): boolean {
-    return false;
-  }
-
-  public async checkForUpdates(): Promise<void> {
-    this.broadcast("update-not-available", { disabled: true, reason: "private_fork" });
-  }
-
-  public async downloadUpdate(): Promise<void> {
-    this.broadcast("update-not-available", { disabled: true, reason: "private_fork" });
+  public getUpdates(): Updates | null {
+    return this.updates;
   }
 
   // New Property for System Audio & Microphone
@@ -6557,6 +6455,7 @@ export class AppState {
       } finally {
         if (this._drainingMeetingId === endingMeetingId) this._drainingMeetingId = null;
         this._isDraining = false;
+        this.updates?.sessionChanged();
         this.clearTranscriptThrottle();
       }
     })();

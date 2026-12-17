@@ -3,7 +3,7 @@
 // Extracted from IntelligenceManager to decouple LLM logic from state management.
 
 import { EventEmitter } from 'events';
-import { LLMHelper } from './LLMHelper';
+import { LLMHelper, type StreamOutcome } from './LLMHelper';
 import { SessionTracker, TranscriptSegment, SuggestionTrigger, ContextItem } from './SessionTracker';
 import {
     AnswerLLM, AssistLLM, BrainstormLLM, ClarifyLLM, CodeHintLLM, FollowUpLLM, RecapLLM,
@@ -3168,6 +3168,67 @@ export class IntelligenceEngine extends EventEmitter {
                     const _ctx = this.v3ModeRetrievalContext();
                     if (!_ctx) return undefined;
                     wtaSourceMaterialAvailable = _ctx.attachedSourceCount > 0 || _ctx.profileSourceCount > 0;
+                    const deliveryInstruction = (() => {
+                        const parts: string[] = [];
+                        try {
+                            const { ModesManager } = require('./services/ModesManager');
+                            const pinned = ModesManager.getInstance().getActiveModePinnedInstructions?.(answerPlan.answerType, snapshotModeInfo?.id) || '';
+                            if (pinned) parts.push(pinned);
+                        } catch { /* pinned instructions unavailable — length line below still rides */ }
+                        // RC-5 (session C, 2026-08-21): the V3 user message
+                        // replaces the whole <answer_contract>, and with it
+                        // the only per-turn LENGTH target the model ever saw
+                        // (measured: 73/85 live answers overshot 60 words,
+                        // median 155). Ride the adaptive length line on the
+                        // same presentation channel — length/delivery is
+                        // exactly what <presentation_instruction> is for.
+                        try {
+                            const { renderLengthDirectiveForPlan } = require('./llm/AnswerPlanner') as typeof import('./llm/AnswerPlanner');
+                            const lengthLine = renderLengthDirectiveForPlan(answerPlan);
+                            if (lengthLine) parts.push(lengthLine);
+                        } catch { /* length directive is best-effort */ }
+                        return parts.length ? parts.join('\n\n') : undefined;
+                    })();
+                    const screenCoding = (() => {
+                        const { resolveCodingPromptSignals, isPromotedScreenCodingTurn } = require('./llm/codingPromptSignals') as typeof import('./llm/codingPromptSignals');
+                        // Contract SHAPE + explicit format + supplied
+                        // template, from the one resolver every surface
+                        // shares. `codingTask` stays the bridge's
+                        // verdict (it may be true on a V3 CODING_TASK
+                        // classification the planner did not produce);
+                        // the extra signals only refine an already
+                        // coding-shaped turn.
+                        // Screen content arrives on THREE channels — pixels
+                        // (imagePaths), DOM text (options.domContext, the
+                        // companion-extension capture), and OCR — and which one
+                        // fires depends on whether the extension is paired.
+                        // Read the UNION, never one transport (live repro
+                        // 2026-08-18: DOM capture succeeded, imageCount was 0,
+                        // and everything keyed on images went dark).
+                        const _screenText = [options?.domContext, options?.screenContext?.ocrText]
+                            .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+                            .join('\n\n');
+                        const codingSignals = resolveCodingPromptSignals({
+                            answerType: answerPlan.answerType,
+                            question: answerPlan.question,
+                            surroundingText: _screenText || undefined,
+                        });
+                        // Screenshot/capture promotion — the SAME shared
+                        // predicate WhatToAnswerLLM and the engine's
+                        // stream/scaffold gates consult (code-review
+                        // 2026-08-22: three hand-rolled copies had
+                        // diverged; captured TEXT now requires a real
+                        // structural code template, images still promote).
+                        const _promoted = !codingSignals.codingTask
+                            && isPromotedScreenCodingTurn({
+                                alreadyCoding: false,
+                                answerType: answerPlan.answerType,
+                                question: answerPlan.question,
+                                hasImages: (imagePaths?.length ?? 0) > 0,
+                                screenText: _screenText || undefined,
+                            });
+                        return { _screenText, codingSignals, _promoted };
+                    })();
                     const _v3 = await buildV3Prompt({
                         surface: 'what-to-answer',
                         question: String(wtaTurnQuestion || ''),
@@ -3245,27 +3306,13 @@ export class IntelligenceEngine extends EventEmitter {
                         // it: same per-answer-type scoping as the legacy path,
                         // so directives survive coding turns and factual/
                         // sensitive chunks stay gated.
-                        realtimeInstruction: (() => {
-                            const parts: string[] = [];
-                            try {
-                                const { ModesManager } = require('./services/ModesManager');
-                                const pinned = ModesManager.getInstance().getActiveModePinnedInstructions?.(answerPlan.answerType, snapshotModeInfo?.id) || '';
-                                if (pinned) parts.push(pinned);
-                            } catch { /* pinned instructions unavailable — length line below still rides */ }
-                            // RC-5 (session C, 2026-08-21): the V3 user message
-                            // replaces the whole <answer_contract>, and with it
-                            // the only per-turn LENGTH target the model ever saw
-                            // (measured: 73/85 live answers overshot 60 words,
-                            // median 155). Ride the adaptive length line on the
-                            // same presentation channel — length/delivery is
-                            // exactly what <presentation_instruction> is for.
-                            try {
-                                const { renderLengthDirectiveForPlan } = require('./llm/AnswerPlanner') as typeof import('./llm/AnswerPlanner');
-                                const lengthLine = renderLengthDirectiveForPlan(answerPlan);
-                                if (lengthLine) parts.push(lengthLine);
-                            } catch { /* length directive is best-effort */ }
-                            return parts.length ? parts.join('\n\n') : undefined;
-                        })(),
+                        realtimeInstruction: deliveryInstruction,
+                        // Continue my answer picks up mid-sentence and has its own contract.
+                        spokenAnswer: candidateContinuation || screenCoding._promoted || answerPlan.answerType === 'system_design_answer' ? undefined : {
+                            conversation: this.session.getSpokenConversation(),
+                            delivery: deliveryInstruction,
+                            mayStaySilent: automaticLiveMoment,
+                        },
                         // CODING CONTRACT ON THE V3 PATH (live regression, 2026-08-11).
                         // `_v3.system` REPLACES the v2 base prompt below
                         // (WhatToAnswerLLM.ts:813), and the V3 composer has no coding
@@ -3286,43 +3333,7 @@ export class IntelligenceEngine extends EventEmitter {
                         personaBase: ({ codingTask }: { codingTask: boolean }) => {
                             try {
                                 const { resolveV2SystemPrompt, v2TierForPromptTier } = require('./llm/promptSystemV2') as typeof import('./llm/promptSystemV2');
-                                const { resolveCodingPromptSignals } = require('./llm/codingPromptSignals') as typeof import('./llm/codingPromptSignals');
-                                // Contract SHAPE + explicit format + supplied
-                                // template, from the one resolver every surface
-                                // shares. `codingTask` stays the bridge's
-                                // verdict (it may be true on a V3 CODING_TASK
-                                // classification the planner did not produce);
-                                // the extra signals only refine an already
-                                // coding-shaped turn.
-                                // Screen content arrives on THREE channels — pixels
-                                // (imagePaths), DOM text (options.domContext, the
-                                // companion-extension capture), and OCR — and which one
-                                // fires depends on whether the extension is paired.
-                                // Read the UNION, never one transport (live repro
-                                // 2026-08-18: DOM capture succeeded, imageCount was 0,
-                                // and everything keyed on images went dark).
-                                const _screenText = [options?.domContext, options?.screenContext?.ocrText]
-                                    .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
-                                    .join('\n\n');
-                                const codingSignals = resolveCodingPromptSignals({
-                                    answerType: answerPlan.answerType,
-                                    question: answerPlan.question,
-                                    surroundingText: _screenText || undefined,
-                                });
-                                // Screenshot/capture promotion — the SAME shared
-                                // predicate WhatToAnswerLLM and the engine's
-                                // stream/scaffold gates consult (code-review
-                                // 2026-08-22: three hand-rolled copies had
-                                // diverged; captured TEXT now requires a real
-                                // structural code template, images still promote).
-                                const _promoted = !codingSignals.codingTask
-                                    && require('./llm/codingPromptSignals').isPromotedScreenCodingTurn({
-                                        alreadyCoding: false,
-                                        answerType: answerPlan.answerType,
-                                        question: answerPlan.question,
-                                        hasImages: (imagePaths?.length ?? 0) > 0,
-                                        screenText: _screenText || undefined,
-                                    });
+                                const { _screenText, codingSignals, _promoted } = screenCoding;
                                 const basePrompt = resolveV2SystemPrompt({
                                     action: 'answer',
                                     tier: v2TierForPromptTier(this.llmHelper.getPromptTier?.()),
@@ -3357,7 +3368,7 @@ export class IntelligenceEngine extends EventEmitter {
                         console.log(`[IntelligenceEngine] WTA V3 prompt in effect: answerability=${_v3.answerability} evidence=${_v3.evidenceCount} fallback=${_v3.fallbackUsed}`);
                     }
                     return _v3 ? {
-                        system: _v3.system, user: _v3.user,
+                        system: _v3.system, user: _v3.user, standalone: _v3.standalone,
                         // Carried for the source badge: when V3 composed the
                         // prompt, the label must reflect V3's decision, not the
                         // legacy TurnPlan that did not drive the answer.
@@ -3430,8 +3441,9 @@ export class IntelligenceEngine extends EventEmitter {
             // provider failure or the runaway cap was still written to the
             // session transcript and usage, and fed to the NEXT turn as
             // prior_assistant_responses evidence.
-            const wtaTruncation = { truncated: false };
-            const stream = this.whatToAnswerLLM.generateStream(preparedTranscript, temporalContext, intentResult, imagePaths, screenContext, options?.promptInstruction, options?.activeSkill, options?.domContext, candidateProfile || undefined, answerPlan, modeContextPromise, requestSnapshot, whatToAnswerCancellationToken.signal, wtaTruncation);
+            const wtaTruncation: StreamOutcome = { truncated: false };
+            const startAnswer = (truncation: StreamOutcome) => this.whatToAnswerLLM!.generateStream(preparedTranscript, temporalContext, intentResult, imagePaths, screenContext, options?.promptInstruction, options?.activeSkill, options?.domContext, candidateProfile || undefined, answerPlan, modeContextPromise, requestSnapshot, whatToAnswerCancellationToken.signal, truncation);
+            const stream = startAnswer(wtaTruncation);
             let streamAborted = false;
             let emittedStreamingToken = false;
             const { LiveAnswerStreamGate } = require('./llm/liveAnswerStreamGate') as typeof import('./llm/liveAnswerStreamGate');
@@ -3563,6 +3575,29 @@ export class IntelligenceEngine extends EventEmitter {
             }
             if (streamAborted) {
                 console.log('[IntelligenceEngine] _what_to_say stream aborted by new generation');
+            }
+            // The connection dropped part-way through. A fragment is no answer, so ask once
+            // more. The final event below replaces the fragment that is on screen.
+            if (wtaTruncation.reason === 'provider_failed_after_first_token' && !streamAborted) {
+                const retry: StreamOutcome = { truncated: false };
+                let whole = '';
+                try {
+                    const ended = await raceStreamWithDeadline({
+                        stream: startAnswer(retry) as AsyncGenerator<string>,
+                        firstUsefulDeadlineMs: firstUsefulDeadline,
+                        interTokenStallMs: LIVE_INTER_TOKEN_STALL_MS,
+                        isSpeculative,
+                        isUsefulYet: () => whole.trim().length > 0,
+                        shouldAbort: () => whatToAnswerCancellationToken.signal.aborted || isWtaSuperseded(),
+                        onCleanup: (reason) => { if (reason !== 'done') whatToAnswerCancellationToken.abort(reason); },
+                        onToken: (token: string) => { whole += token; },
+                    });
+                    if (ended === 'aborted') streamAborted = true;
+                    if (ended === 'done' && !retry.truncated && whole.trim()) wtaTruncation.truncated = false;
+                } catch (retryError: any) {
+                    console.warn('[IntelligenceEngine] second try after a dropped connection failed:', retryError?.message || retryError);
+                }
+                if (!wtaTruncation.truncated || whole.length > fullAnswer.length) fullAnswer = whole;
             }
             trace.mark('response_completed', { chars: fullAnswer.length, coding: isCoding });
 

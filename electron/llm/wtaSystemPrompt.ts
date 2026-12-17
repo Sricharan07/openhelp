@@ -41,6 +41,8 @@ export const ACTIVE_SKILL_HEADING = '## ACTIVE SKILL';
  * - V3 prompt, no skill -> exactly the V3 prompt. Byte-identical to the old
  *   behaviour, which is what keeps this change inert for non-skill turns.
  * - V3 prompt + skill -> V3 prompt with the skill block appended.
+ * - standalone (an interview answer) -> that, without the spoken contract or the live-moment
+ *   layer. It already says everything; those two contradict it.
  */
 export function composeWtaSystemPrompt(
     v3SystemPrompt: string | null | undefined,
@@ -48,12 +50,14 @@ export function composeWtaSystemPrompt(
     activeSkill?: ActiveSkillLike | null,
     answerType?: AnswerType,
     finalSystemContract?: string | null,
+    standalone?: boolean,
 ): string {
     const base = !v3SystemPrompt
         ? legacyPromptOverride
         : !activeSkill?.promptBlock
             ? v3SystemPrompt
             : `${v3SystemPrompt}\n\n${ACTIVE_SKILL_HEADING}\n${activeSkill.promptBlock}`;
+    if (standalone) return base;
     const spoken = answerType ? appendStrictSpokenAnswerContract(base, answerType) : base;
     return finalSystemContract?.trim()
         ? `${spoken}\n\n${finalSystemContract.trim()}`

@@ -8,6 +8,8 @@ import type { ActiveModeInfo } from '../llm/modeProfiles';
 import { classifyCustomContext, selectCustomContextForAnswer } from '../llm/customContextClassifier';
 import { diagLog } from '../llm/documentGroundedPrompt';
 import { planBuiltinAdoption, BUILTIN_MODE_LABELS } from './builtinModes';
+import { builtinInterviewMode } from './interviewMode';
+import { SettingsManager } from './SettingsManager';
 import {
     type ModeSourceContract,
     type ModeSourceOwner,
@@ -667,6 +669,15 @@ export class ModesManager {
                     + `seeded ${plan.seed.length}${plan.seed.length ? ` (${plan.seed.join(', ')})` : ''}`
                     + `${complete ? '' : ' — INCOMPLETE, will retry'}`);
                 this.invalidateActiveModeCache();
+            }
+
+            // Every install starts in the interview mode, also one from before that was the
+            // default: General gives advice about an answer, and someone in an interview needs
+            // the answer itself. Done once, so a mode the user picks afterwards stays.
+            const settings = SettingsManager.getInstance();
+            const interview = builtinInterviewMode(this.getModes());
+            if (interview && !settings.get('interviewModeSet') && settings.set('interviewModeSet', true)) {
+                this.setActiveMode(interview.id);
             }
         } catch (e) {
             // Never fatal: a failure here leaves every mode custom, which is the

@@ -73,6 +73,12 @@ export interface StreamRouteOptions {
    * Absent → legacy behavior, all of the above still applies.
    */
   v3Owned?: boolean;
+  /**
+   * The app started this request by itself (live-session memory, history
+   * compaction) and nobody is waiting for it. The pilot gateway then lets a live
+   * answer go first. Changes nothing about the prompt. Absent → an answer.
+   */
+  background?: boolean;
 }
 
 /**

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { ThinkingOrb } from 'thinking-orbs';
 import { useToggleInit } from './settings/useToggleInit';
+import ProfileModeNote from './ProfileModeNote';
 import { RoleInsightPanel } from '../premium';
 import { useResolvedTheme } from '../hooks/useResolvedTheme';
 import { truncateResumeSummary } from '../utils/resumeSummary.mjs';
@@ -1588,30 +1589,7 @@ export function ProfileIntelligenceSettings({
                 </div>
             )}
 
-            {/* Scope note — applies to BOTH files above, so it closes the section
-                rather than sitting under either card. Deliberately borderless: a
-                third bordered box after two would read as another upload target.
-                11px/tertiary puts it below the cards' own hint text in the type
-                hierarchy, which is what a footnote should be.
-
-                The two named modes are the ONLY ones whose policy opts into
-                profile hydration — MODE_POLICIES.profileSources is non-empty for
-                'looking-for-work' and 'technical-interview' and [] for general,
-                sales, recruiting, team-meet, lecture and seminar (see
-                electron/context-intelligence/policies/mode-policy-registry.ts).
-                Custom modes fall back to 'general', so they get nothing either.
-                If that registry gains a profile-aware mode, this line must move
-                with it. */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7, marginTop: 2 }}>
-                <Info size={12} style={{ color: 'var(--pi-tertiary)', flexShrink: 0, marginTop: 1 }} />
-                <p style={{ fontSize: 11, color: 'var(--pi-tertiary)', margin: 0, lineHeight: 1.5 }}>
-                    Used only in{' '}
-                    <span style={{ color: 'var(--pi-secondary)', fontWeight: 500 }}>Looking for work</span>{' '}
-                    and{' '}
-                    <span style={{ color: 'var(--pi-secondary)', fontWeight: 500 }}>Technical Interview</span>{' '}
-                    modes. Other modes never receive them.
-                </p>
-            </div>
+            <ProfileModeNote inUse={profileStatus.hasProfile && profileStatus.profileMode} />
 
         </>
         );

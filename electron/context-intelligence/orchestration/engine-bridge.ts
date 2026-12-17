@@ -17,6 +17,7 @@ import type { PersonalGapsPolicy } from '../../llm/promptSystemV2';
 import { isContextIntelligenceV3Enabled } from '../contracts/flag';
 import { orchestrate, type AnswerRequest, type RetrievalPort } from './orchestrator';
 import { composePrompt } from '../generation/prompt-composer';
+import { composeInterviewPrompt, isInterviewAnswer, type SpokenAnswer } from '../generation/interview-prompt';
 import { resolveModePolicy, isModeId, type ModeId } from '../policies/mode-policy-registry';
 import { recordLegacyTurn } from '../observability/legacy-trace';
 import {
@@ -150,6 +151,9 @@ export interface BridgeInput {
    * deterministic router (AnswerPlanner), never re-derived here from text".
    */
   codingTask?: boolean;
+  /** Set when the user will say this answer out loud as themselves. In an interview mode the
+   *  turn then gets the interview prompt instead of the evidence-based one. */
+  spokenAnswer?: SpokenAnswer;
   /** Live surfaces always answer uncovered portions from general knowledge. */
   allowGeneralFallback?: boolean;
 }
@@ -157,6 +161,8 @@ export interface BridgeInput {
 export interface BridgeResult {
   system: string;
   user: string;
+  /** The prompt is complete: append nothing but an active skill. */
+  standalone?: true;
   answerability: string;
   fallbackUsed: string;
   evidenceCount: number;
@@ -239,6 +245,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
     // as a labelled referent — never evidence). Read BEFORE orchestrate(),
     // which advances the state with THIS turn's question.
     let convoSummary = input.conversationSummary;
+    let spoken = input.spokenAnswer;
     if (!convoSummary) {
       try {
         const { getConversationState } = require('../question/conversation-state-store');
@@ -246,6 +253,10 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
         if (cs?.previousQuestion) {
           convoSummary = `Previous question: ${cs.previousQuestion}`
             + (cs.previousAnswerSummary ? `\nPrevious answer (referent only, NOT evidence): ${cs.previousAnswerSummary}` : '');
+          if (spoken && !spoken.conversation) {
+            spoken = { ...spoken, conversation: `Interviewer: ${cs.previousQuestion}`
+              + (cs.previousAnswerSummary ? `\nYou (planned): ${cs.previousAnswerSummary}` : '') };
+          }
         }
       } catch { /* continuity must never break a turn */ }
     }
@@ -264,6 +275,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
     // would go stale outside the bundle that wrote it.
     const scopePolicy = readProviderScopePolicy();
     const scopeFilter = filterEvidenceByProviderScopes(result.evidence, scopePolicy);
+    const profile = filterEvidenceByProviderScopes(spoken ? input.retrieval?.profile?.(req.scope) ?? [] : [], scopePolicy);
     const withheldScopes = new Set<ProviderDataScope>(scopeFilter.withheldScopes);
 
     // Conversation continuity is CONVERSATION_STATE data, which maps to the
@@ -272,14 +284,28 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
     // or the scope leaks through the one door the filter does not cover.
     if (convoSummary && isScopeDenied('transcript', scopePolicy)) {
       convoSummary = undefined;
+      spoken = spoken && { ...spoken, conversation: undefined };
       withheldScopes.add('transcript');
     }
+
+    const personalGaps = input.personalGaps ?? activeModePersonalGaps();
+    // A privacy setting that withheld the user's material has its own notice to show.
+    const interview = spoken && !input.codingTask && scopeFilter.withheldCount + profile.withheldCount === 0
+      && isInterviewAnswer({
+        decision: result.decision, policy, personalGaps,
+        aboutScreenshot: Boolean(input.hasScreenContext) && input.screenContextIsImplicit !== true,
+      })
+      ? composeInterviewPrompt({
+        decision: result.decision, policy, question, profile: profile.evidence, evidence: scopeFilter.evidence, spoken,
+      })
+      : undefined;
+    const evidence = interview ? [...profile.evidence, ...scopeFilter.evidence] : scopeFilter.evidence;
 
     // Persona resolution must never break a turn: a throwing factory or a null
     // return simply composes without one (today's behaviour).
     let personaBase: string | undefined;
     try {
-      personaBase = input.personaBase?.({
+      personaBase = interview ? undefined : input.personaBase?.({
         // Routed verdict first (see BridgeInput.codingTask); the keyword check
         // is the fallback for callers that supply none.
         codingTask: input.codingTask
@@ -292,7 +318,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
       }) ?? undefined;
     } catch { personaBase = undefined; }
 
-    const composed = composePrompt({
+    const composed = interview ?? composePrompt({
       decision: result.decision,
       policy,
       personaBase,
@@ -307,7 +333,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
       fallbackUsed: result.trace.fallbackUsed,
       answerability: result.answerability,
       allowGeneralFallback: input.allowGeneralFallback,
-      personalGaps: input.personalGaps ?? activeModePersonalGaps(),
+      personalGaps,
     });
 
     // What this prompt actually carries: the scopes of the evidence that
@@ -316,7 +342,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
     // truth handed to the transport instead of it guessing from the bytes.
     const includedIds = new Set(composed.packed.includedEvidenceIds);
     const packedDataScopes = new Set<ProviderDataScope>(
-      dataScopesForEvidence(scopeFilter.evidence.filter((e) => includedIds.has(e.evidenceId))),
+      dataScopesForEvidence(evidence.filter((e) => includedIds.has(e.evidenceId))),
     );
     if (convoSummary) packedDataScopes.add('transcript');
 
@@ -450,7 +476,7 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
         // The FILTERED set: the debug record must show what the model was
         // actually sent, and must not persist content the user's privacy
         // setting withheld from a cloud provider.
-        collector.recordEvidenceItems(scopeFilter.evidence);
+        collector.recordEvidenceItems(evidence);
 
         if (input.deferDebugCompletion) {
           debugRequestId = req.requestId;   // the transport completes it
@@ -471,11 +497,13 @@ export async function buildV3Prompt(input: BridgeInput): Promise<BridgeResult | 
     return {
       system: composed.system,
       user: composed.user,
-      answerability: result.answerability,
+      ...(interview ? { standalone: true as const } : {}),
+      // With the résumé always there, "nothing retrieved" no longer means nothing was used.
+      answerability: interview && profile.evidence.length && !scopeFilter.evidence.length ? 'PARTIAL' : result.answerability,
       fallbackUsed: result.trace.fallbackUsed,
       // Post-filter: the count callers branch on must describe the evidence the
       // model was actually given, not the evidence retrieval found.
-      evidenceCount: scopeFilter.evidence.length,
+      evidenceCount: evidence.length,
       packedDataScopes: [...packedDataScopes],
       withheldDataScopes: [...withheldScopes],
       // GROUNDED with nothing to retrieve means the mode authorizes no source

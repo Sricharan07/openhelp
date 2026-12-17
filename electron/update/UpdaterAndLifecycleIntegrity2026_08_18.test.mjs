@@ -28,9 +28,11 @@ const require_ = createRequire(import.meta.url);
 const main = fs.readFileSync(path.join(root, 'electron/main.ts'), 'utf8');
 const lifecycle = fs.readFileSync(path.join(root, 'electron/utils/lifecycleTracker.ts'), 'utf8');
 
-test('community build cannot enable an upstream updater or downgrade', () => {
-  assert.doesNotMatch(main, /from ["']electron-updater["']/);
-  assert.doesNotMatch(main, /autoUpdater\.(channel|checkForUpdatesAndNotify|downloadUpdate)/);
+const updates = fs.readFileSync(path.join(root, 'electron/update/updates.ts'), 'utf8');
+
+// updates.test.mjs covers what the updater does with each setting.
+test('F-707: no code sets a release channel, which would silently allow downgrades', () => {
+  assert.doesNotMatch(main + updates, /updater\.channel\s*=/i);
 });
 
 test('F-709: will-quit does not clobber a more specific quit reason', () => {
@@ -44,7 +46,6 @@ test('F-709: will-quit does not clobber a more specific quit reason', () => {
     'will-quit fires after before-quit, so it must preserve an existing reason (F-709)');
 });
 
-test('community build never installs an upstream update or opens its installer', () => {
-  assert.doesNotMatch(main, /autoUpdater\.quitAndInstall|downloadedUpdateHelper/);
-  assert.match(main, /public canAutoUpdate\(\): boolean\s*\{\s*return false;/);
+test('F-710: the updater uses no private electron-updater internals', () => {
+  assert.doesNotMatch(main + updates, /downloadedUpdateHelper/);
 });

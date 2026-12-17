@@ -1,6 +1,7 @@
 import React from 'react';
 import { useT } from '../i18n';
 import { Shield, Cpu, Database, MicOff } from 'lucide-react';
+import { UpdateStatus } from './UpdateStatus';
 
 interface AboutSectionProps { }
 
@@ -13,6 +14,8 @@ export const AboutSection: React.FC<AboutSectionProps> = () => {
                 <h3 className="text-lg font-bold text-text-primary mb-1">{t('About OpenHelp')}</h3>
                 <p className="text-sm text-text-secondary">{t('Live transcription, meeting notes and contextual Q&A.')}</p>
             </div>
+
+            <UpdateStatus />
 
             {/* Architecture Section */}
             <div>

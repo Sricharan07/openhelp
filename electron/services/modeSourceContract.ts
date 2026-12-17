@@ -114,8 +114,10 @@ export interface ModeSourceContract {
    * not cover. Unset/'refuse' = honest boundary (default). 'bridge' = answer
    * from the user's real adjacent experience instead of refusing, keeping
    * employers, titles, dates, credentials, numbers and tools grounded — see
-   * PERSONAL_GAP_BRIDGE_SWAPS in promptSystemV2.ts / prompt-composer.ts. No UI
-   * control yet; like `strictness`, a UI source rebuild resets it.
+   * PERSONAL_GAP_BRIDGE_SWAPS in promptSystemV2.ts / prompt-composer.ts. The
+   * default for interview modes since 2026-12-16 (see parseModeSourceContract
+   * for modes stored earlier). No UI control yet; like `strictness`, a UI source
+   * rebuild resets it.
    */
   personalGaps?: 'refuse' | 'bridge';
   /**
@@ -279,6 +281,7 @@ export function defaultSourceContractForNewMode(
     memoryPolicy: isReferenceFilesAuthority
       ? { allowPriorAssistantFacts: false, allowPriorAssistantReferents: true, allowHindsight: false }
       : { allowPriorAssistantFacts: true, allowPriorAssistantReferents: true, allowHindsight: true },
+    ...(isInterviewPrep ? { personalGaps: 'bridge' as const } : {}),
     origin: 'default_new_mode',
     // Defense-in-depth self-heal: record which templateType this seed was
     // built for so getOrMigrateSourceContract can detect a stale seed after
@@ -725,6 +728,11 @@ export function parseModeSourceContract(json: string | null | undefined): ModeSo
     if (typeof parsed.conflictPolicy !== 'string') return null;
     if (!parsed.memoryPolicy || typeof parsed.memoryPolicy !== 'object') return null;
     if (typeof parsed.origin !== 'string') return null;
+    // An interview mode seeded before personalGaps had a default gets today's.
+    if (parsed.origin === 'default_new_mode' && parsed.personalGaps === undefined) {
+      const { personalGaps } = defaultSourceContractForNewMode(parsed.seededForTemplateType);
+      if (personalGaps) parsed.personalGaps = personalGaps;
+    }
     return parsed as ModeSourceContract;
   } catch {
     return null;

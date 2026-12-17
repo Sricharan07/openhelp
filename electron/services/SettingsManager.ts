@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
+import type { RememberedUpdate } from '../update/updates';
 
 export interface AppSettings {
     // Only boot-critical or non-encrypted settings should live here.
@@ -9,6 +10,10 @@ export interface AppSettings {
     isUndetectable?: boolean;
     disguiseMode?: 'terminal' | 'settings' | 'activity' | 'none';
     verboseLogging?: boolean;
+    /** An update that was downloaded and waits for the app to quit. See electron/update/updates.ts. */
+    readyUpdate?: RememberedUpdate;
+    /** This install was moved to the interview mode. Once only: later choices are the user's. */
+    interviewModeSet?: boolean;
     // Context Intelligence debug logging level (Developer settings). The env
     // var OPENHELP_CONTEXT_DEBUG overrides this — precedence is owned by
     // context-intelligence/debug/debug-config.ts, which reads this value

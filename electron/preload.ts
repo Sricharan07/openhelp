@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { SkillUploadPayload } from './services/skills/SkillValidator';
+import type { InterviewMaterials } from './services/interviewMaterials';
+import type { UpdateState } from './update/updates';
 import { PAGE_CAPTURE_FALLBACK_CHANNEL, PAGE_CAPTURE_STARTED_CHANNEL, type PageCaptureFallbackNotice } from './services/pageCaptureFallback';
 
 /**
@@ -178,9 +180,9 @@ interface ElectronAPI {
     ok: boolean;
     plan?: string;
     quota?: {
-      transcription: { used: number; limit: number; remaining: number };
-      ai: { used: number; limit: number; remaining: number };
-      search: { used: number; limit: number; remaining: number };
+      transcription: { used: number; limit: number | null; remaining: number | null };
+      ai: { used: number; limit: number | null; remaining: number | null };
+      search: { used: number; limit: number | null; remaining: number | null };
       resets_at: string;
     };
     member_since?: string;
@@ -703,18 +705,12 @@ interface ElectronAPI {
   >;
   calendarRefresh: () => Promise<{ success: boolean; error?: string }>;
 
-  // Auto-Update
-  onUpdateAvailable: (callback: (info: any) => void) => () => void;
-  onUpdateDownloaded: (callback: (info: any) => void) => () => void;
-  onUpdateChecking: (callback: () => void) => () => void;
-  onUpdateNotAvailable: (callback: (info: any) => void) => () => void;
-  onUpdateError: (callback: (err: string) => void) => () => void;
-  onDownloadProgress: (callback: (progressObj: any) => void) => () => void;
-  restartAndInstall: () => Promise<void>;
-  checkForUpdates: () => Promise<void>;
-  downloadUpdate: () => Promise<void>;
-  getCanAutoUpdate: () => Promise<{ canAutoUpdate: boolean }>;
-  testReleaseFetch: () => Promise<{ success: boolean; error?: string }>;
+  // Updates
+  appVersion: () => Promise<string>;
+  updateState: () => Promise<UpdateState | null>;
+  onUpdateState: (callback: (state: UpdateState) => void) => () => void;
+  updateCheck: () => Promise<void>;
+  updateInstall: () => Promise<void>;
 
   // RAG (Retrieval-Augmented Generation) API
   ragQueryMeeting: (
@@ -840,6 +836,9 @@ interface ElectronAPI {
   // JD & Research API
   profileUploadJD: (filePath: string) => Promise<{ success: boolean; error?: string }>;
   profileDeleteJD: () => Promise<{ success: boolean; error?: string }>;
+  interviewMaterials: () => Promise<InterviewMaterials & { reading: { resume: boolean; job: boolean } }>;
+  interviewNext: (options: { keepResume: boolean }) => Promise<{ success: boolean; error?: string }>;
+  onInterviewMaterialsChanged: (callback: () => void) => () => void;
   // OKF Profile Intelligence (2026-07-02).
   knowledgeExportProfilePack: () => Promise<{ success: boolean; path?: string; fileCount?: number; error?: string; violations?: Array<{ path: string; reason: string }> }>;
   knowledgeListProfilePacks: () => Promise<{ success: boolean; error?: string; packs: Array<{ id: string; fileName: string; cardCount: number; entityCount: number; packVersion: number; updatedAt: string; cardsByType: Record<string, number> }> }>;
@@ -2323,54 +2322,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getUpcomingEvents: () => ipcRenderer.invoke('get-upcoming-events'),
   calendarRefresh: () => ipcRenderer.invoke('calendar-refresh'),
 
-  // Auto-Update
-  onUpdateAvailable: (callback: (info: any) => void) => {
-    const subscription = (_: any, info: any) => callback(info);
-    ipcRenderer.on('update-available', subscription);
+  // Updates
+  appVersion: () => ipcRenderer.invoke('app:version'),
+  updateState: () => ipcRenderer.invoke('update:state'),
+  onUpdateState: (callback: (state: UpdateState) => void) => {
+    const subscription = (_: any, state: UpdateState) => callback(state);
+    ipcRenderer.on('update-state', subscription);
     return () => {
-      ipcRenderer.removeListener('update-available', subscription);
+      ipcRenderer.removeListener('update-state', subscription);
     };
   },
-  onUpdateDownloaded: (callback: (info: any) => void) => {
-    const subscription = (_: any, info: any) => callback(info);
-    ipcRenderer.on('update-downloaded', subscription);
-    return () => {
-      ipcRenderer.removeListener('update-downloaded', subscription);
-    };
-  },
-  onUpdateChecking: (callback: () => void) => {
-    const subscription = () => callback();
-    ipcRenderer.on('update-checking', subscription);
-    return () => {
-      ipcRenderer.removeListener('update-checking', subscription);
-    };
-  },
-  onUpdateNotAvailable: (callback: (info: any) => void) => {
-    const subscription = (_: any, info: any) => callback(info);
-    ipcRenderer.on('update-not-available', subscription);
-    return () => {
-      ipcRenderer.removeListener('update-not-available', subscription);
-    };
-  },
-  onUpdateError: (callback: (err: string) => void) => {
-    const subscription = (_: any, err: string) => callback(err);
-    ipcRenderer.on('update-error', subscription);
-    return () => {
-      ipcRenderer.removeListener('update-error', subscription);
-    };
-  },
-  onDownloadProgress: (callback: (progressObj: any) => void) => {
-    const subscription = (_: any, progressObj: any) => callback(progressObj);
-    ipcRenderer.on('download-progress', subscription);
-    return () => {
-      ipcRenderer.removeListener('download-progress', subscription);
-    };
-  },
-  restartAndInstall: () => ipcRenderer.invoke('quit-and-install-update'),
-  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
-  downloadUpdate: () => ipcRenderer.invoke('download-update'),
-  getCanAutoUpdate: () => ipcRenderer.invoke('get-can-auto-update'),
-  testReleaseFetch: () => ipcRenderer.invoke('test-release-fetch'),
+  updateCheck: () => ipcRenderer.invoke('update:check'),
+  updateInstall: () => ipcRenderer.invoke('update:install'),
 
   // RAG API
   ragQueryMeeting: (meetingId: string, query: string) =>
@@ -2551,6 +2514,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // JD & Research API
   profileUploadJD: (filePath: string) => ipcRenderer.invoke('profile:upload-jd', filePath),
   profileDeleteJD: () => ipcRenderer.invoke('profile:delete-jd'),
+  interviewMaterials: () => ipcRenderer.invoke('interview:materials'),
+  interviewNext: (options: { keepResume: boolean }) => ipcRenderer.invoke('interview:next', options),
+  onInterviewMaterialsChanged: (callback: () => void) => {
+    const subscription = () => callback();
+    ipcRenderer.on('interview-materials-changed', subscription);
+    return () => {
+      ipcRenderer.removeListener('interview-materials-changed', subscription);
+    };
+  },
   // OKF Profile Intelligence (2026-07-02): export the profile OKF bundle (explicit
   // user action, premium + okfProfileMarkdownExport gated) and read pack data for
   // the (flag-gated) Knowledge inspector UI.

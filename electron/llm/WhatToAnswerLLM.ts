@@ -1,4 +1,4 @@
-import { LLMHelper } from "../LLMHelper";
+import { LLMHelper, type StreamOutcome } from "../LLMHelper";
 import { UNIVERSAL_WHAT_TO_ANSWER_PROMPT } from "./prompts";
 import { TINY_WHAT_TO_ANSWER_PROMPT } from "./tinyPrompts";
 import { resolveV2SystemPrompt, v2TierForPromptTier } from "./promptSystemV2";
@@ -183,7 +183,7 @@ export class WhatToAnswerLLM {
         // engine gates its session write on this; see decideSessionWritePolicy.
         // Owned by the caller rather than stored on the instance because
         // WhatToAnswerLLM is a long-lived singleton and turns can overlap.
-        truncationSink?: { truncated: boolean },
+        truncationSink?: StreamOutcome,
     ): AsyncGenerator<string> {
         const MEASURE = process.env.MEASURE_LATENCY === 'true';
         let tStart = 0, tIntent = 0, tTemporal = 0, tMode = 0, tTrunc = 0, tPrompt = 0, tStreamStart = 0;
@@ -1047,6 +1047,7 @@ The user triggered this action with a coding problem on screen and NO new questi
                         ? (codingSignals.codingTaskKind === 'dsa' ? 'dsa_question_answer' : 'coding_question_answer')
                         : 'unknown_answer'),
                 requestSnapshot?.liveMomentSystemContract,
+                _v3p?.standalone,
             );
             if (_v3p) console.log('[WhatToAnswerLLM] V3 prompt in effect (Phase 6 wiring)');
             // INSTRUMENTATION FIX (session C forensics, 2026-08-21): the
@@ -1115,7 +1116,7 @@ The user triggered this action with a coding problem on screen and NO new questi
             // only populated once the generator completes, so this must sit
             // AFTER the loop and BEFORE any early return below.
             if (truncationSink && _wtaStream.outcome.truncated) {
-                truncationSink.truncated = true;
+                Object.assign(truncationSink, _wtaStream.outcome);
                 console.warn(`[WhatToAnswerLLM] answer is INCOMPLETE (${_wtaStream.outcome.reason}) — the engine will not store it as session history`);
             }
 

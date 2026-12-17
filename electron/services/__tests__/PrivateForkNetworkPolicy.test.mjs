@@ -87,33 +87,12 @@ test('legacy review APIs and install counter cannot report identities or data', 
     }
 });
 
-test('all updater entry points are inert, including manual check and install', async () => {
-    const source = read('electron/main.ts');
-    const parsed = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true);
-    const names = new Set(['setupAutoUpdater', 'checkForUpdatesManual', 'quitAndInstallUpdate', 'canAutoUpdate', 'checkForUpdates', 'downloadUpdate']);
-    const methods = [];
-    function visit(node) {
-        if (ts.isMethodDeclaration(node) && names.has(node.name.getText(parsed))) methods.push(node);
-        ts.forEachChild(node, visit);
-    }
-    visit(parsed);
-    assert.equal(methods.length, names.size);
-    const counter = { calls: 0 };
-    const events = [];
-    for (const method of methods) {
-        const name = method.name.getText(parsed);
-        const callable = evaluate('module.exports = async function() ' + method.body.getText(parsed), {}, blockedNetwork(counter));
-        const result = await callable.call({ broadcast: (name, payload) => events.push({ name, payload }) });
-        if (name === 'canAutoUpdate') assert.equal(result, false);
-    }
-    assert.equal(events.length, 3);
-    for (const event of events) {
-        assert.equal(event.name, 'update-not-available');
-        assert.equal(event.payload.disabled, true);
-    }
-    assert.equal(counter.calls, 0);
-    assert.doesNotMatch(source, /from ["']electron-updater["']|sendAnonymousInstallPing\(|reviewService\.(syncWithBackend|reportUsage)|process\.env\.(POSTHOG_API_KEY|SENTRY_DSN|AXIOM_TOKEN)/);
-    assert.equal(JSON.parse(read('package.json')).build.publish, undefined);
+test('updates come only from this project, and nothing else phones home', () => {
+    assert.deepEqual(JSON.parse(read('package.json')).build.publish, {
+        provider: 'github', owner: 'Sricharan07', repo: 'openhelp',
+    });
+    const source = read('electron/main.ts') + read('electron/update/updates.ts');
+    assert.doesNotMatch(source, /setFeedURL|sendAnonymousInstallPing\(|reviewService\.(syncWithBackend|reportUsage)|process\.env\.(POSTHOG_API_KEY|SENTRY_DSN|AXIOM_TOKEN)/);
 });
 
 test('legacy pricing and trial-conversion IPC cannot fetch upstream data', async () => {
@@ -142,7 +121,7 @@ test('commercial UI and upstream tracking permissions stay removed', () => {
     const html = read('index.html');
     assert.doesNotMatch(html, /googletagmanager|google-analytics|campaign-sand|fonts\.googleapis|google-site-verification/);
     const app = read('src/App.tsx');
-    assert.doesNotMatch(app, /<UpdateBanner|<ReviewPromptHost|<FreeTrialBanner|getTrialStatus/);
+    assert.doesNotMatch(app, /<ReviewPromptHost|<FreeTrialBanner|getTrialStatus/);
     const provider = read('src/components/settings/OpenHelpApiSettings.tsx');
     assert.doesNotMatch(provider, /getOpenHelpPricing|startTrial|openExternal|checkout|FreeTrialModal/);
     const about = read('src/components/AboutSection.tsx');

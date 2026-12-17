@@ -1,6 +1,6 @@
 {
   "name": "openhelp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "productName": "OpenHelp",
   "repository": "github:Sricharan07/openhelp",
@@ -35,13 +35,17 @@
     "build:native": "node scripts/build-native.js",
     "test": "npm run test:lib && npm run test:openhelp",
     "test:lib": "node --experimental-strip-types --test \"src/lib/**/__tests__/**/*.test.mjs\"",
-    "test:openhelp": "node --experimental-strip-types --test electron/services/__tests__/OpenHelp.test.mjs electron/services/__tests__/PrivateForkNetworkPolicy.test.mjs",
+    "test:openhelp": "node --experimental-strip-types --test electron/services/__tests__/OpenHelp.test.mjs electron/services/__tests__/PrivateForkNetworkPolicy.test.mjs electron/update/updates.test.mjs electron/update/isRealUpgrade.test.mjs scripts/release-mac.test.mjs",
     "test:electron": "npm run build:electron && node --experimental-strip-types --test \"electron/services/__tests__/*.test.mjs\" \"electron/audio/__tests__/*.test.mjs\"",
     "test:ci": "npm run typecheck:electron && npm run build && npm test && npm run test:electron",
     "verify:packaged-local-assets": "node scripts/verify-packaged-local-assets.mjs"
   },
   "build": {
-    "generateUpdatesFilesForAllChannels": true,
+    "publish": {
+      "provider": "github",
+      "owner": "Sricharan07",
+      "repo": "openhelp"
+    },
     "appId": "io.github.sricharan07.openhelp",
     "afterPack": "./scripts/ad-hoc-sign.js",
     "productName": "OpenHelp",
@@ -121,6 +125,7 @@
           ]
         }
       ],
+      "artifactName": "${productName}-mac-${arch}.${ext}",
       "icon": "assets/openhelp.icns",
       "identity": null,
       "hardenedRuntime": false,
@@ -172,7 +177,7 @@
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "artifactName": "${productName}-win-${arch}.${ext}"
     },
     "npmRebuild": false,
     "beforePack": "./scripts/rebuild-native-for-target.cjs"
