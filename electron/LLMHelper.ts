@@ -5436,6 +5436,7 @@ let isMultimodal = !!(imagePaths?.length);
       // Claude's tier model (2026-10-20).
       if (selectedOpenAiVisionModel) { const oa = cloud.find(p => p.id === 'openai'); if (oa) front.push(oa); }
       if (selectedClaudeVisionModel) { const cl = cloud.find(p => p.id === 'claude'); if (cl) front.push(cl); }
+      if (this.currentModelId === 'openhelp') { const oh = cloud.find(p => p.id === 'openhelp'); if (oh) front.push(oh); }
       const backLocal = local.filter(p => !front.includes(p));
       const backCloud = cloud.filter(p => !front.includes(p));
       ordered = [...front, ...orderVisionByHealth(backCloud, this.visionHealth, nowMs), ...backLocal];
@@ -7284,7 +7285,9 @@ let isMultimodal = !!(imagePaths?.length);
         const raceCustomRestore = this.installConfiguredCustomForRace(textProviders, message, context, finalSystemPrompt, isMultimodal, imagePaths);
 
         if (textProviders.length > 0) {
-          const ordered = orderTextByHealth(textProviders, this.textHealth, Date.now());
+          // OpenHelp is the selected model, so it goes first. The rest are only fallbacks.
+          const [selected, ...fallbacks] = textProviders;
+          const ordered = [selected, ...orderTextByHealth(fallbacks, this.textHealth, Date.now())];
           const raceStart = Date.now();
           let committedProvider: string | null = null;
           telemetryService.track({ name: 'provider_race_started', properties: { candidates: ordered.map(p => p.id), path: 'text' } });

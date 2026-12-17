@@ -1,6 +1,6 @@
 {
   "name": "openhelp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "productName": "OpenHelp",
   "repository": "github:Sricharan07/openhelp",
@@ -35,7 +35,7 @@
     "build:native": "node scripts/build-native.js",
     "test": "npm run test:lib && npm run test:openhelp",
     "test:lib": "node --experimental-strip-types --test \"src/lib/**/__tests__/**/*.test.mjs\"",
-    "test:openhelp": "node --experimental-strip-types --test electron/services/__tests__/OpenHelp.test.mjs electron/services/__tests__/PrivateForkNetworkPolicy.test.mjs electron/update/updates.test.mjs electron/update/isRealUpgrade.test.mjs scripts/release-mac.test.mjs",
+    "test:openhelp": "node --experimental-strip-types --test electron/services/__tests__/OpenHelp.test.mjs electron/services/__tests__/PrivateForkNetworkPolicy.test.mjs electron/services/inheritedProviderKeys.test.mjs electron/update/updates.test.mjs electron/update/waitForInstaller.test.mjs electron/update/isRealUpgrade.test.mjs scripts/release-mac.test.mjs",
     "test:electron": "npm run build:electron && node --experimental-strip-types --test \"electron/services/__tests__/*.test.mjs\" \"electron/audio/__tests__/*.test.mjs\"",
     "test:ci": "npm run typecheck:electron && npm run build && npm test && npm run test:electron",
     "verify:packaged-local-assets": "node scripts/verify-packaged-local-assets.mjs"

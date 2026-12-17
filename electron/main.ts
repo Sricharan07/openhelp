@@ -1,7 +1,9 @@
+// Before every other import: on Windows the files those need may still be on their way.
+import './update/waitForInstaller';
 // ============================================================================
 // NATIVE-ARCH BOOT GATE — see electron/nativeArchGate.ts.
 //
-// This MUST be the first import in this file. esbuild hoists all imports
+// This MUST come before every import below. esbuild hoists all imports
 // to the top of the bundled init_main() function in source order; by
 // placing the gate first, we ensure init_nativeArchGate() runs before
 // init_DatabaseManager() (which is what loads better-sqlite3).
@@ -17,6 +19,7 @@ import { SystemAudioHealthClassifier } from "./audio/systemAudioHealthClassifier
 import { FatalMainProcessCoordinator } from "./utils/fatalMainProcess"
 import { MeetingLifecycleQueue, type MeetingLifecycleState } from "./audio/meetingLifecycleQueue"
 import { awaitWithAbort } from './utils/awaitWithAbort';
+import { dropInheritedProviderKeys } from './services/inheritedProviderKeys';
 
 declare const __OPENHELP_BUILD_ID__: string;
 const OPENHELP_BUILD_ID = typeof __OPENHELP_BUILD_ID__ === 'string'
@@ -31,7 +34,9 @@ import {
 } from "./services/googleServiceAccount"
 
 
-if (!app.isPackaged) {
+if (app.isPackaged) {
+  dropInheritedProviderKeys(process.env);
+} else {
   require('dotenv').config();
 }
 
