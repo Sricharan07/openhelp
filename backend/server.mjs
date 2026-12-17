@@ -4,10 +4,13 @@ import { createServer } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createProvider, supportedAudio } from './providers.mjs';
+import { chatTimeoutMs, createProvider, supportedAudio } from './providers.mjs';
 import { openLedger } from './ledger.mjs';
 
 const maxBody = 4 * 1024 * 1024;
+const maxText = 400_000; // About 100K tokens; Haiku costs five times more above that.
+const maxChatsPerInvite = 4;
+const maxChats = 8;
 
 function reply(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -30,18 +33,46 @@ function parseChat(body) {
   const text = messages?.[0]?.content;
   if (!Array.isArray(messages) || messages.length !== 1 || messages[0]?.role !== 'user' ||
       typeof text !== 'string' || !text.trim() || typeof system !== 'string' ||
-      text.length + system.length > 96000 || typeof language !== 'string' || language.length > 64 ||
+      text.length + system.length > maxText || typeof language !== 'string' || language.length > 64 ||
       !Array.isArray(images) || images.length > 4) throw Error('invalid_chat');
   const blocks = images.map(({ mime_type, data }) => {
     if (!['image/jpeg', 'image/png'].includes(mime_type) || typeof data !== 'string' ||
         !data.length || !/^[a-zA-Z0-9+/]+={0,2}$/.test(data)) throw Error('invalid_image');
     return { mime_type, data };
   });
-  return { text, system, language, images: blocks, fast: body.fast_mode === true };
+  // Anything the app does not label is treated as an answer someone is waiting for.
+  const purpose = ['background', 'extraction'].includes(body.purpose) ? body.purpose : undefined;
+  return { text, system, language, images: blocks, purpose, fast: body.fast_mode === true };
+}
+
+// Optional speech settings. ElevenLabs refuses the whole session if one is out of
+// range, so anything unusable is dropped rather than passed on.
+function parseSpeech({ keyterms, silence }) {
+  return {
+    keyterms: (Array.isArray(keyterms) ? keyterms : [])
+      .filter(term => typeof term === 'string' && term.trim() && term.length <= 20).slice(0, 50),
+    silence: typeof silence === 'number' && silence >= 0.3 && silence <= 3 ? silence : 0.75,
+  };
 }
 
 export function createGateway({ provider, ledger }) {
   const chats = new Set();
+
+  // Returns the background requests to stop so this one can run, or null if it
+  // has to be refused. Answers are never stopped, and background work never
+  // stops anything.
+  function admit(id, background) {
+    const stop = new Set();
+    for (const [mine, max] of [[true, maxChatsPerInvite], [false, maxChats]]) {
+      const running = [...chats].filter(chat => !stop.has(chat) && (!mine || chat.id === id));
+      if (running.length < max) continue;
+      const oldest = background ? undefined : running.find(chat => chat.background);
+      if (!oldest) return null;
+      stop.add(oldest);
+    }
+    return stop;
+  }
+
   const channels = new Set();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536, perMessageDeflate: false });
   const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, (req, res) => {
@@ -76,13 +107,17 @@ export function createGateway({ provider, ledger }) {
     } catch {
       return reply(res, 400, { error: 'invalid_chat' });
     }
-    if (chats.size >= 8 || chats.has(id)) return reply(res, 429, { error: 'busy' });
-    if (!ledger.reserve(id, 'ai')) return reply(res, 429, { error: 'ai_quota_exceeded' });
+    const background = input.purpose !== undefined;
+    const stopped = admit(id, background);
+    if (!stopped) return reply(res, 429, { error: 'busy' });
+    if (!ledger.reserve(id, 'ai', { background })) return reply(res, 429, { error: 'ai_quota_exceeded' });
 
-    chats.add(id);
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]);
-    res.once('close', () => controller.abort());
+    const chat = { id, background, stop() { chats.delete(chat); controller.abort(); } };
+    for (const other of stopped) other.stop();
+    chats.add(chat);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(chatTimeoutMs)]);
+    res.once('close', chat.stop);
     const model = provider.model(input);
     try {
       if (stream) {
@@ -99,10 +134,11 @@ export function createGateway({ provider, ledger }) {
       else reply(res, 200, { model, content });
     } catch {
       if (res.destroyed) return;
-      if (stream) res.end('data: {"error":"chat_unavailable"}\n\n');
-      else reply(res, 502, { error: 'chat_unavailable' });
+      const error = controller.signal.aborted ? 'busy' : 'chat_unavailable';
+      if (stream) res.end('data: ' + JSON.stringify({ error }) + '\n\n');
+      else reply(res, error === 'busy' ? 429 : 502, { error });
     } finally {
-      chats.delete(id);
+      chats.delete(chat);
     }
   }
 
@@ -166,7 +202,7 @@ export function createGateway({ provider, ledger }) {
             activity();
           });
           (async () => {
-            const params = { sample_rate: rate, language: config.language, channel: config.channel };
+            const params = { sample_rate: rate, language: config.language, channel: config.channel, ...parseSpeech(config) };
             for await (const event of provider.transcribe(params, audio, controller.signal)) {
               if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 128 * 1024) break;
               if (event.status === 'connected') {
