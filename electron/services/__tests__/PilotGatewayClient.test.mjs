@@ -129,6 +129,32 @@ describe('requests to the pilot gateway say whether someone is waiting', () => {
   });
 });
 
+// Someone who picked OpenHelp and also has a Gemini key used to get Gemini's answers: always for a
+// question with a screenshot, which is every automatic one, and for text once Gemini had been faster.
+describe('the model someone picked answers, even when another provider has been faster', () => {
+  for (const [kind, image] of [['with a screenshot', true], ['without one', false]]) {
+    test('a question ' + kind, async () => {
+      const helper = new LLMHelper('gemini-key');
+      helper.setOpenHelpKey('openhelp_sk_' + 'a'.repeat(43));
+      helper.setModel('openhelp');
+      const gemini = [];
+      helper.streamWithGeminiModel = async function* (_text, model) { gemini.push(model); yield 'from Gemini'; };
+      for (const health of [helper.visionHealth, helper.textHealth]) {
+        for (const [id, ttftEma] of [['openhelp', 2000], ['gemini_flash_lite', 100], ['gemini_flash', 100]]) {
+          health.set(id, { openUntil: 0, consecutiveFails: 0, ttftEma });
+        }
+      }
+      const shot = path.join(userData, 'small.png');
+      await sharp({ create: { width: 64, height: 64, channels: 3, background: '#fff' } }).png().toFile(shot);
+      let text = '';
+      for await (const chunk of helper.streamChat('What is a mutex?', image ? [shot] : undefined, undefined, 'Answer.', true, true)) text += chunk;
+      assert.deepEqual(gemini, []);
+      assert.equal(text, reply);
+      assert.equal(sent.length, 1);
+    });
+  }
+});
+
 describe('long replies that nobody is waiting on get time to finish', () => {
   // The gateway sends nothing until a non-streamed reply is complete, and allows
   // 120 seconds for these. The app used to hang up after 8.
