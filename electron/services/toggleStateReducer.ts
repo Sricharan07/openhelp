@@ -17,6 +17,14 @@
  *   gated on `changed` so we don't redundantly thrash macOS dock/focus on a no-op.
  */
 
+// Both early macOS startup and AppState must honor the same saved preference.
+export function resolveUndetectableMode(
+  saved: boolean | undefined,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return saved ?? (platform === 'darwin' || platform === 'win32');
+}
+
 export interface ToggleDecision {
   /** The authoritative next state (always equals the requested value). */
   next: boolean;
