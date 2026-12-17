@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { openHelpOrigin, openHelpTranscriptionUrl, DISABLED_ORIGIN, verifyPilotInvite, PILOT_ORIGIN } from '../openHelpEndpoint.ts';
+import { resolveUndetectableMode } from '../toggleStateReducer.ts';
+
+test('Undetectable defaults on for Mac and Windows without overriding a saved choice', () => {
+    for (const platform of ['darwin', 'win32', 'linux']) {
+        assert.equal(resolveUndetectableMode(undefined, platform), platform !== 'linux', platform);
+        assert.equal(resolveUndetectableMode(false, platform), false, platform);
+        assert.equal(resolveUndetectableMode(true, platform), true, platform);
+    }
+});
 
 test('pilot invite activation validates before storing and does not follow redirects', async () => {
     const invite = 'openhelp_sk_' + 'a'.repeat(43);

@@ -1272,7 +1272,7 @@ import { describePageCaptureFallback, describeDoubleCaptureFailure, PAGE_CAPTURE
 import { setVerboseLoggingFlag } from "./verboseLog"
 import { OllamaManager } from './services/OllamaManager'
 import { ProviderStatusRegistry } from './services/ProviderStatusRegistry'
-import { decideToggle, decideDockTransition } from './services/toggleStateReducer'
+import { decideToggle, decideDockTransition, resolveUndetectableMode } from './services/toggleStateReducer'
 import { NativeOomTrace } from './utils/NativeOomTrace'
 import { setStealthHookAvailabilityProvider } from './utils/windowsFocusPolicy'
 import { protectedWindowsExcludedFromCapture } from './utils/protectedCapturePolicy'
@@ -1351,7 +1351,7 @@ export class AppState {
 
   // View management
   private view: "queue" | "solutions" = "queue"
-  private isUndetectable: boolean = false
+  private isUndetectable: boolean
 
   private problemInfo: {
     problem_statement: string
@@ -1475,7 +1475,7 @@ export class AppState {
   constructor() {
     // 1. Load boot-critical settings first (used by WindowHelpers)
     const settingsManager = SettingsManager.getInstance();
-    this.isUndetectable = settingsManager.get('isUndetectable') ?? false;
+    this.isUndetectable = resolveUndetectableMode(settingsManager.get('isUndetectable'));
     this.disguiseMode = normalizeDisguiseMode(settingsManager.get('disguiseMode'));
     this._verboseLogging = settingsManager.get('verboseLogging') ?? true;
     setVerboseLoggingFlag(this._verboseLogging);
@@ -8089,7 +8089,7 @@ async function initializeApp() {
   // constructed yet, so we cannot call appState.getUndetectable().
   if (process.platform === 'darwin') {
     // SettingsManager is already statically imported — no require() needed.
-    const isUndetectableOnStartup = SettingsManager.getInstance().get('isUndetectable') ?? false;
+    const isUndetectableOnStartup = resolveUndetectableMode(SettingsManager.getInstance().get('isUndetectable'));
     if (isUndetectableOnStartup) {
       app.setActivationPolicy('accessory');
       if (app.dock) app.dock.hide();  // app.dock is macOS-only (undefined elsewhere); darwin gated at 7445
