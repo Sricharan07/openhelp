@@ -7779,7 +7779,9 @@ let isMultimodal = !!(imagePaths?.length);
       // we don't leak DOM event subscriptions on long-lived AbortSignals
       // (e.g., the IPC handler's per-stream controller is short-lived, but a
       // future caller might reuse a single signal across many calls).
-      try { reader.cancel(); } catch { }
+      // cancel() returns a promise that rejects when the stream was aborted, which is how a
+      // cancelled answer ends. Left unhandled, five cancels in a minute made the app quit.
+      reader.cancel().catch(() => { /* the stream is already closed */ });
       abortSignal?.removeEventListener('abort', onCallerAbort);
     }
   }

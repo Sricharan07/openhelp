@@ -196,3 +196,32 @@ describe('long replies that nobody is waiting on get time to finish', () => {
     assert.deepEqual(waits, [8000]);
   });
 });
+
+// Answers are cancelled all the time: a newer question, a button press over an automatic answer,
+// a timeout, a new session. Five unhandled rejections within a minute make the app quit, so
+// closing a cancelled stream must not leave one behind.
+describe('a cancelled answer stream', () => {
+  test('ends without an unhandled promise rejection', async () => {
+    const rejections = [];
+    const onRejection = reason => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    try {
+      globalThis.fetch = async (_url, options) => new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ model: 'test', delta: 'The first words' }) + '\n\n'));
+          // Like a real connection, the body stays open until the request is aborted.
+          options.signal.addEventListener('abort', () => controller.error(options.signal.reason), { once: true });
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+      const cancel = new AbortController();
+      const stream = pilotHelper().streamWithOpenHelp('What is a mutex?', 'Answer.', undefined, cancel.signal);
+      assert.equal((await stream.next()).value, 'The first words');
+      cancel.abort();
+      assert.equal((await stream.next()).done, true);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.deepEqual(rejections.map(String), []);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+});
