@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import { useT } from '../i18n';
 import { useResolvedTheme } from '../hooks/useResolvedTheme';
 import { ArrowLeft, Search, Mail, Link, ChevronDown, Play, ArrowUp, Copy, Check, MoreHorizontal, Settings, ArrowRight, RefreshCw, Info, Eye, EyeOff, History, Pencil, X, ChevronRight } from 'lucide-react';
+import { spokenTranscript, speakerId, speakerName, transcriptCopyText } from '../lib/meetingTranscript.mjs';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { genMessageId } from '../utils/messageId';
 import { mapLanguageForPrism, isBlockCode } from '../utils/prismLanguage';
@@ -985,15 +986,8 @@ const MeetingDetails: React.FC<MeetingDetailsProps> = ({ meeting: initialMeeting
     };
 
     // Resolve a transcript segment's display name using saved speaker labels.
-    const resolveSpeakerName = (rawSpeaker: string): string => {
-        const labels = meeting.detailedSummary?.speakerLabels || {};
-        const lower = (rawSpeaker || '').toLowerCase();
-        const id = /^(user|me)$/.test(lower) ? 'me' : (/^(interviewer|them|other|system|assistant)$/.test(lower) ? 'speaker_1' : lower.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'unknown');
-        if (labels[id]) return labels[id];
-        if (id === 'me') return 'Me';
-        if (id === 'speaker_1') return 'Speaker 1';
-        return rawSpeaker || 'Speaker';
-    };
+    const resolveSpeakerName = (rawSpeaker: string): string =>
+        speakerName(rawSpeaker, meeting.detailedSummary?.speakerLabels || {});
 
     const evidenceTimestamp = (evidence?: Evidence[]): number | undefined => {
         const first = evidence?.[0];
@@ -1097,7 +1091,7 @@ ${meeting.detailedSummary.keyPoints?.map(item => `- ${item}`).join('\n') || 'Non
                 `.trim();
             }
         } else if (activeTab === 'transcript' && meeting.transcript) {
-            textToCopy = meeting.transcript.map(t => `[${formatTime(t.timestamp)}] ${resolveSpeakerName(t.speaker)}: ${t.text}`).join('\n');
+            textToCopy = transcriptCopyText(meeting.transcript, meeting.detailedSummary?.speakerLabels || {}, formatTime);
         } else if (activeTab === 'usage' && meeting.usage) {
             textToCopy = meeting.usage.map(u => `Q: ${u.question || ''}\nA: ${u.answer || ''}`).join('\n\n');
         }
@@ -1862,9 +1856,7 @@ ${meeting.detailedSummary.keyPoints?.map(item => `- ${item}`).join('\n') || 'Non
                             <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                                 {/* Speaker rename row: distinct speakers + inline rename (Phase 9). */}
                                 {(() => {
-                                    const speakers = Array.from(new Set((meeting.transcript || [])
-                                        .filter(e => !['system', 'ai', 'assistant', 'model'].includes((e.speaker || '').toLowerCase()))
-                                        .map(e => e.speaker)));
+                                    const speakers = Array.from(new Set(spokenTranscript(meeting.transcript).map(e => e.speaker)));
                                     if (speakers.length === 0) return null;
                                     return (
                                         <div className="mb-5 flex flex-wrap items-center gap-2">
@@ -1872,7 +1864,7 @@ ${meeting.detailedSummary.keyPoints?.map(item => `- ${item}`).join('\n') || 'Non
                                             <AnimatePresence initial={false} mode="popLayout">
                                             {speakers.map((sp) => {
                                                 const display = resolveSpeakerName(sp);
-                                                const id = (sp || '').toLowerCase().replace(/^(user|me)$/, 'me').replace(/^(interviewer|them|other|system|assistant)$/, 'speaker_1').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'unknown';
+                                                const id = speakerId(sp);
                                                 if (editingSpeaker === id) {
                                                     return (
                                                         <motion.span
@@ -1936,10 +1928,7 @@ ${meeting.detailedSummary.keyPoints?.map(item => `- ${item}`).join('\n') || 'Non
                                 })()}
                                 <div className="space-y-6">
                                     {(() => {
-                                        const filteredTranscript = meeting.transcript?.filter(entry => {
-                                            const isHidden = ['system', 'ai', 'assistant', 'model'].includes(entry.speaker?.toLowerCase());
-                                            return !isHidden;
-                                        }) || [];
+                                        const filteredTranscript = spokenTranscript(meeting.transcript);
 
                                         if (filteredTranscript.length === 0) {
                                             return <p className="text-text-tertiary">{t('No transcript available.')}</p>;

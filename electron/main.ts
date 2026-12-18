@@ -2767,8 +2767,8 @@ export class AppState {
   private systemAudioCapture: SystemAudioCapture | null = null;
   private microphoneCapture: MicrophoneCapture | null = null;
   private audioTestCapture: MicrophoneCapture | null = null; // For audio settings test
-  private audioTestMicStt: ElevenLabsStreamingSTT | null = null;
-  private audioTestSystemStt: ElevenLabsStreamingSTT | null = null;
+  private audioTestMicStt: ElevenLabsStreamingSTT | OpenHelpProSTT | null = null;
+  private audioTestSystemStt: ElevenLabsStreamingSTT | OpenHelpProSTT | null = null;
   private _audioTestStarting = false;               // P2-12: in-flight guard against concurrent calls
   private googleSTT: STTProvider | null = null; // Interviewer
   private googleSTT_User: STTProvider | null = null; // User
@@ -5536,9 +5536,11 @@ export class AppState {
       return Math.min(rms / 10000, 1.0);
     };
 
-    const startScribePreview = (channel: 'mic' | 'system'): ElevenLabsStreamingSTT | null => {
+    const startScribePreview = (channel: 'mic' | 'system'): ElevenLabsStreamingSTT | OpenHelpProSTT | null => {
       const credentials = CredentialsManager.getInstance();
-      if (credentials.getSttProvider() !== 'elevenlabs') {
+      const provider = credentials.getSttProvider();
+      const inviteKey = provider === 'openhelp' ? credentials.getOpenHelpApiKey() : undefined;
+      if (provider !== 'elevenlabs' && !inviteKey) {
         for (const target of broadcastTargets()) {
           this.sendToWindow(target, 'audio-test-transcript-error', {
             channel,
@@ -5547,8 +5549,8 @@ export class AppState {
         }
         return null;
       }
-      const apiKey = credentials.getElevenLabsApiKey();
-      if (!apiKey) {
+      const apiKey = inviteKey ? undefined : credentials.getElevenLabsApiKey();
+      if (!inviteKey && !apiKey) {
         for (const target of broadcastTargets()) {
           this.sendToWindow(target, 'audio-test-transcript-error', {
             channel,
@@ -5558,7 +5560,13 @@ export class AppState {
         return null;
       }
 
-      const stt = new ElevenLabsStreamingSTT(apiKey, channel);
+      // An invite's transcription is ElevenLabs through the OpenHelp server, the same as in a meeting.
+      const stt = inviteKey
+        ? new OpenHelpProSTT(inviteKey, channel, {
+            appVersion: app.getVersion(),
+            platform: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'windows' : 'linux',
+          })
+        : new ElevenLabsStreamingSTT(apiKey!, channel);
       stt.setRecognitionLanguage(credentials.getSttLanguage());
       stt.setEndpointPace(this._autoAnswerPace);
       stt.setContext(this._transcriptBiasPrompt);
