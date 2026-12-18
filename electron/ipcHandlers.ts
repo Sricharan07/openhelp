@@ -15,6 +15,7 @@ import { CodexCliService, isCodexAuthError } from './services/CodexCliService';
 import { describeServiceAccountRejection } from './services/googleServiceAccount';
 import { PhoneMirrorService } from './services/PhoneMirrorService';
 import { DISABLED_ORIGIN, openHelpOrigin, pilotBuild, verifyPilotInvite } from './services/openHelpEndpoint';
+import { speechProvider } from './services/pilotSpeech';
 import { sanitizeContextEnvelope } from './services/browser-context/sanitize';
 import { formatEnvelopeForPrompt } from './services/browser-context/formatEnvelopeForPrompt';
 import { BrowserMetadataClassifierService } from './services/browser-context/BrowserMetadataClassifierService';
@@ -7567,7 +7568,7 @@ export function initializeIpcHandlers(appState: AppState): void {
         pilotBuild,
         hasOpenHelpKey: hasKey(creds.openhelpApiKey),
         googleServiceAccountPath: creds.googleServiceAccountPath || null,
-        sttProvider: creds.sttProvider || 'none',
+        sttProvider: speechProvider(creds.sttProvider, { pilot: pilotBuild, hasInviteKey: hasKey(creds.openhelpApiKey) }),
         nvidiaNimSttModel: creds.nvidiaNimSttModel || 'nemotron-asr-streaming',
         groqSttModel: creds.groqSttModel || 'whisper-large-v3-turbo',
         hasSttGroqKey: hasKey(creds.groqSttApiKey),

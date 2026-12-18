@@ -1179,6 +1179,8 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
     // indistinguishable from a cancelled dialog — the field just stays empty.
     const [googleServiceAccountError, setGoogleServiceAccountError] = useState('');
     const [hasOpenHelpKey, setHasOpenHelpKey] = useState(initialHasOpenHelpKey);
+    // Pilot builds: an invite includes ElevenLabs transcription, so it is the only speech choice.
+    const [isPilot, setIsPilot] = useState(false);
     const [hasStoredSttGroqKey, setHasStoredSttGroqKey] = useState(false);
     const [hasStoredNvidiaNimKey, setHasStoredNvidiaNimKey] = useState(false);
     const [hasStoredSttOpenaiKey, setHasStoredSttOpenaiKey] = useState(false);
@@ -1226,6 +1228,7 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
                     setHasStoredSonioxKey(creds.hasSonioxKey || false);
 
                     setHasOpenHelpKey(creds.hasOpenHelpKey || false);
+                    setIsPilot(!!creds.pilotBuild);
                     // Do NOT pre-populate STT key fields from stored credentials.
                     // The backend returns masked values ("sk-...XXXX") for security; pre-populating
                     // them into the input state causes the masked string to be submitted on re-test,
@@ -1254,6 +1257,7 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
                     setSttProvider(creds.sttProvider || 'none');
                     if (creds.groqSttModel) setGroqSttModel(creds.groqSttModel);
                     setHasOpenHelpKey(creds.hasOpenHelpKey || false);
+                    setIsPilot(!!creds.pilotBuild);
                     setHasStoredSttGroqKey(creds.hasSttGroqKey);
                     setHasStoredSttOpenaiKey(creds.hasSttOpenaiKey);
                     setHasStoredDeepgramKey(creds.hasDeepgramKey);
@@ -2800,7 +2804,9 @@ const SettingsOverlay: React.FC<SettingsOverlayProps> = ({
                                                     <ProviderSelect
                                                         value={sttProvider}
                                                         onChange={(val) => handleSttProviderChange(val as any)}
-                                                        options={[
+                                                        options={isPilot && hasOpenHelpKey ? [
+                                                            { id: 'openhelp', label: 'ElevenLabs Scribe', badge: null, desc: t('Included with your OpenHelp invite'), color: 'teal', icon: <BrandMark provider="elevenlabs" />, neutralTile: true },
+                                                        ] : [
                                                             /* Icons are each provider's official monochrome brand mark, inlined so it
                                                                inherits the tile's per-provider tint (see src/components/ui/BrandMark.tsx).
                                                                Soniox is a monogram because it publishes no licence-compatible mark;

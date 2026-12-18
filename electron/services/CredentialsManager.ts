@@ -9,6 +9,8 @@ import path from 'path';
 import * as crypto from 'crypto';
 import { deriveFallbackKey, encryptCredentialBlob, decryptCredentialBlob } from './credentialFallbackCrypto';
 import { ENGLISH_VARIANTS } from '../config/languages';
+import { pilotBuild } from './openHelpEndpoint';
+import { speechProvider } from './pilotSpeech';
 
 // Test/smoke launches must never open the real user's encrypted credential
 // store. DatabaseManager already honors this override; credentials must use
@@ -730,7 +732,9 @@ export class CredentialsManager {
     }
 
     public getSttProvider(): 'none' | 'google' | 'groq' | 'openai' | 'deepgram' | 'elevenlabs' | 'azure' | 'ibmwatson' | 'soniox' | 'nvidia_nim' | 'openhelp' | 'local-whisper' {
-        const provider = this.credentials.sttProvider || 'none';
+        const provider = speechProvider(this.credentials.sttProvider, {
+            pilot: pilotBuild, hasInviteKey: !!this.credentials.openhelpApiKey,
+        });
         // Self-heal: if provider is 'none' but a OpenHelp key exists, the user is in a
         // broken state (key cleared then re-entered via a path that skipped auto-promote,
         // or credentials restored from backup). Silently restore to 'openhelp' so STT works.
