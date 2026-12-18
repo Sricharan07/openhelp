@@ -6,7 +6,7 @@
  *        → Detector (extractor + acts + answerability)
  *        → Dedup (normalized → Jaccard → embedding on survivors)
  *        → Policy (ternary auto | offer | silent, + wait/queue)
- *        → ChannelGate (user silent? boundary clean?) → hold or dispatch
+ *        → ChannelGate (interviewer still talking?) → hold or dispatch
  *        → host.dispatch(question) → existing What-to-Answer generation
  *
  * AppState owns lifecycle and plumbing only. The controller owns the state
@@ -28,7 +28,7 @@ import { AutoAnswerDetector, scoreCandidate, isTrailingFragment } from './AutoAn
 import { AutoAnswerDedup, REUSE_THRESHOLD, type Embedder } from './AutoAnswerDedup';
 import { AutoAnswerQueue, MAX_QUEUE_DEPTH } from './AutoAnswerQueue';
 import { evaluateAutoAnswerPolicy, DEFAULT_THRESHOLDS, type AutoAnswerThresholds } from './AutoAnswerPolicy';
-import { AutoAnswerChannelGate, type AutoAnswerChannelTuning } from './AutoAnswerChannelGate';
+import { AutoAnswerChannelGate } from './AutoAnswerChannelGate';
 import type {
     AutoAnswerCandidate, AutoAnswerPace, AutoAnswerQuestion, AutoAnswerSkipReason, AutoAnswerState,
     AutoAnswerTelemetryEvent, TranscriptEndpointEvent,
@@ -49,24 +49,10 @@ export const RHETORICAL_HOLD_MS_BY_PACE: Record<AutoAnswerPace, number> = {
     balanced: RHETORICAL_HOLD_MS,
     relaxed: 850,
 };
-/**
- * Speaker audio can hit the mic VAD before the transcript-level echo matcher
- * proves it is leakage. Give that proof one short window before treating an
- * already-active mic edge as the candidate answering the question.
- */
-export const MIC_ECHO_RECONCILIATION_MS = 800;
-/**
- * False barge-in recovery (live, 2026-10-20): a question dropped because the mic
- * "heard the user start answering" is answered after all when that speech ends
- * without FALSE_BARGE_IN_MIN_WORDS transcribed words — keyboard clatter, a
- * cough or "okay". Long enough for the mic STT to deliver a real answer's final.
- */
-export const FALSE_BARGE_IN_RECOVERY_MS = 3000;
-export const FALSE_BARGE_IN_MIN_WORDS = 3;
 /** An offer card auto-expires after this (V3 Amendment 4: "~10 s or on topic change"). Unfitted placeholder. */
 export const OFFER_TTL_MS = 10_000;
 
-export type OfferRetractReason = 'expired' | 'replaced' | 'committed' | 'topic_change' | 'meeting_stop' | 'user_answering';
+export type OfferRetractReason = 'expired' | 'replaced' | 'committed' | 'topic_change' | 'meeting_stop';
 
 export interface SpeculativeSnapshot {
     /** The questionId the engine's speculative run was keyed on, if the controller supplied one. */
@@ -103,7 +89,6 @@ export interface AutoAnswerControllerOptions {
     clock?: Clock;
     embed?: Embedder | null;
     thresholds?: AutoAnswerThresholds;
-    channelTuning?: Partial<AutoAnswerChannelTuning>;
     pace?: AutoAnswerPace;
     /**
      * Tier-2 endpoint evidence (V3 Amendment 2/3). Optional: absent → the
@@ -126,7 +111,7 @@ export class AutoAnswerController {
     private readonly detector = new AutoAnswerDetector();
     private readonly dedup: AutoAnswerDedup;
     private readonly queue = new AutoAnswerQueue();
-    private readonly channels: AutoAnswerChannelGate;
+    private readonly channels = new AutoAnswerChannelGate();
     private thresholds: AutoAnswerThresholds;
 
     private state: AutoAnswerState = 'idle';
@@ -150,14 +135,12 @@ export class AutoAnswerController {
     private automaticAnswerInFlight = false;
     private dispatchCancellation: AbortController | null = null;
     private dispatchPreparing = false;
-    private micBargeInTimer: ClockTimer | null = null;
     /** Monotonic token so an awaited dedup/dispatch can tell it was superseded. */
     private evaluation = 0;
 
     constructor(private readonly host: AutoAnswerControllerHost, options: AutoAnswerControllerOptions = {}) {
         this.clock = options.clock ?? systemClock;
         this.dedup = new AutoAnswerDedup(options.embed ?? null);
-        this.channels = new AutoAnswerChannelGate(options.channelTuning);
         this.thresholds = options.thresholds ?? DEFAULT_THRESHOLDS;
         this.predictor = options.turnPredictor ?? null;
         this.modelOwnsSemantics = options.modelOwnsSemantics === true;
@@ -171,10 +154,9 @@ export class AutoAnswerController {
             onCommit: (c) => this.onCommit(c),
             onRevision: (c) => this.onRevision(c),
             onEndpointEvent: (e) => this.onEndpointEvent(e),
-            onDiscard: (c, reason) => {
-                // The user took the floor before the interviewer's turn was
-                // judged: they did not need help. Machine-readable, never silent.
-                this.skip(reason === 'user_turn' ? 'user_answering' : 'incomplete', undefined, { candidateWordCount: wordCount(c.text) });
+            onDiscard: (c) => {
+                // The interviewer trailed off and a long gap followed. Machine-readable, never silent.
+                this.skip('incomplete', undefined, { candidateWordCount: wordCount(c.text) });
                 if (this.state === 'possible_question' || this.state === 'speculating') this.setState('listening');
             },
         }, this.clock, options.pace ?? 'balanced');
@@ -198,7 +180,6 @@ export class AutoAnswerController {
     /** The engine reported idle (`mode_changed → idle`). */
     onEngineIdle(): void {
         if (this.dispatchPreparing) return;
-        this.clearMicBargeIn();
         if (this.automaticAnswerInFlight) {
             this.automaticAnswerInFlight = false;
             this.emit({ name: 'auto_answer_completed', questionId: this.current?.question.id });
@@ -242,136 +223,41 @@ export class AutoAnswerController {
         if (!this.host.isEnabled()) return;
         if (!this.host.isMeetingActive()) return;
         if (this.state === 'idle') this.setState('listening');
-        // main.ts suppresses proven speaker echoes before forwarding finals.
-        // A real candidate final can confirm barge-in without waiting on VAD.
-        if (segment.speaker === 'user' && segment.final && (segment.text ?? '').trim()) {
-            this.cancelForUserBargeIn();
-            const words = wordCount(segment.text ?? '');
-            this.userWordsSinceInterviewer += words;
-            if (this.droppedForUser) this.droppedForUser.words += words;
-        }
-        if (segment.speaker === 'interviewer' && (segment.text ?? '').trim()) {
-            if (segment.final) this.userWordsSinceInterviewer = 0;
-            this.cancelRhetoricalHold();
-        }
-        // Candidate speech is deliberately context-only. TurnManager still sees
-        // it so it can close/cancel an interviewer turn, but it must never create
-        // an automatic generation request. The renderer's explicit
-        // "Continue my answer" action owns that separate path.
+        // Candidate speech is context only. It never creates, holds, drops or
+        // stops an automatic answer: candidates start answering while they read
+        // the suggestion, which is when they need it (live 2026-12-17: an
+        // interview with 43 questions dropped and none answered automatically).
+        // The renderer's explicit "Continue my answer" action owns that path.
+        if (segment.speaker !== 'interviewer') return;
+        if ((segment.text ?? '').trim()) this.cancelRhetoricalHold();
         this.turns.ingest(segment, this.host.meetingGeneration());
     }
 
     onSpeechEdge(edge: SpeechEdge): void {
         if (!this.host.isEnabled()) return;
-        const significance = this.channels.noteEdge(edge);
-        if (edge.channel === 'interviewer') {
-            if (edge.speaking) {
-                if (this.dispatchPreparing) {
-                    this.dispatchCancellation?.abort('interviewer_resumed');
-                    this.dispatchCancellation = null;
-                    this.dispatchPreparing = false;
-                    this.automaticAnswerInFlight = false;
-                    this.setState('listening');
-                }
-                this.interviewerSpeechStartedAt = edge.atMs;
-                this.turns.onSpeechStarted('interviewer', edge.atMs);
-                this.cancelRhetoricalHold();
-            } else {
-                this.turns.onSpeechEnded('interviewer', edge.atMs);
-                this.consultPredictor(edge.atMs);
+        if (edge.channel !== 'interviewer') return; // candidate speech is context only (see ingest)
+        this.channels.noteEdge(edge);
+        if (edge.speaking) {
+            if (this.dispatchPreparing) {
+                this.dispatchCancellation?.abort('interviewer_resumed');
+                this.dispatchCancellation = null;
+                this.dispatchPreparing = false;
+                this.automaticAnswerInFlight = false;
+                this.setState('listening');
             }
-            return;
+            this.interviewerSpeechStartedAt = edge.atMs;
+            this.turns.onSpeechStarted('interviewer', edge.atMs);
+            this.cancelRhetoricalHold();
+        } else {
+            this.turns.onSpeechEnded('interviewer', edge.atMs);
+            this.consultPredictor(edge.atMs);
         }
-        if (!edge.speaking) { this.armFalseBargeInRecovery(); return; }
-        if (this.droppedForUser?.timer) { this.clock.clearTimeout(this.droppedForUser.timer); this.droppedForUser.timer = null; }
-        // 'overlap' (the user began while the interviewer was still talking) is
-        // a hold for the channel gate at dispatch time, never a cancellation.
-        if (significance !== 'user_speech') return;
-        if (this.automaticAnswerInFlight && this.micBargeInTimer === null) {
-            // Mic VAD precedes transcript-level echo reconciliation. Do not
-            // destroy a useful answer for laptop-speaker leakage or a short
-            // residual edge; sustained real speech still cancels promptly.
-            const question = this.current;
-            this.micBargeInTimer = this.clock.setTimeout(() => {
-                this.micBargeInTimer = null;
-                if (this.current === question && this.channels.isUserSpeaking()
-                    && !this.channels.didCurrentUserSpeechStartInOverlap()) {
-                    this.cancelForUserBargeIn();
-                }
-            }, MIC_ECHO_RECONCILIATION_MS);
-        }
-        // The user is answering: whatever is held, queued or offered is theirs now.
-        if (this.activeOffer) this.retractOffer('user_answering');
-
-        // A provider endpoint can commit a question while asynchronous dedup
-        // is still running. Remember this start even when no hold/queue exists
-        // yet, otherwise the delayed decision can fire after the user finishes.
-        // Keep the short echo window: laptop-speaker leakage may be proved by
-        // the transcript matcher a few hundred milliseconds after the VAD edge.
-        if (this.current && this.state === 'question_complete') {
-            const committed = this.current;
-            const echoGraceRemaining = MIC_ECHO_RECONCILIATION_MS - (edge.atMs - committed.committedAt);
-            if (echoGraceRemaining > 0) {
-                ++this.evaluation; // invalidate an in-progress async dedup
-                this.clearHold();
-                this.holdTimer = this.clock.setTimeout(() => {
-                    this.holdTimer = null;
-                    if (this.current !== committed) return;
-                    if (this.channels.isUserSpeaking() && !this.channels.didCurrentUserSpeechStartInOverlap()) {
-                        this.dropPendingForUser(committed);
-                        return;
-                    }
-                    this.evaluate(++this.evaluation);
-                }, echoGraceRemaining);
-                return;
-            }
-            this.dropPendingForUser(committed);
-            return;
-        }
-        if (this.holdTimer !== null || this.queue.depth() > 0) {
-            if (this.current) this.rememberDroppedForUser(this.current);
-            ++this.evaluation;
-            this.clearHold();
-            const dropped = this.queue.depth();
-            this.queue.clear();
-            this.stopRetry();
-            this.turns.markDispatched();
-            this.skip('user_answering', this.current?.question, { queueDepth: dropped });
-            this.setState('listening');
-        }
-        // A candidate still accumulating is the interviewer's; the turn manager keeps it.
     }
 
     /** Provider endpoint signals (Phase 5 adapters). */
     onProviderEndpoint(event: TranscriptEndpointEvent): void {
         if (!this.host.isEnabled()) return;
         this.turns.onProviderEndpoint(event);
-    }
-
-    /** Reconcile an early mic VAD edge after transcript-level echo proof. */
-    onConfirmedMicEcho(atMs: number): void {
-        if (!this.host.isEnabled()) return;
-        this.clearMicBargeIn();
-        this.channels.suppressConfirmedUserEcho(atMs);
-    }
-
-    private clearMicBargeIn(): void {
-        if (this.micBargeInTimer !== null) this.clock.clearTimeout(this.micBargeInTimer);
-        this.micBargeInTimer = null;
-    }
-
-    private cancelForUserBargeIn(): void {
-        this.clearMicBargeIn();
-        if (!this.automaticAnswerInFlight) return;
-        const pendingDispatch = this.dispatchCancellation !== null && !this.dispatchCancellation.signal.aborted;
-        this.dispatchCancellation?.abort('user_barge_in');
-        this.dispatchCancellation = null;
-        this.dispatchPreparing = false;
-        const cancelledStream = this.host.cancelAutomaticAnswer('user_barge_in');
-        if (!pendingDispatch && !cancelledStream) return;
-        this.automaticAnswerInFlight = false;
-        this.emit({ name: 'auto_answer_cancelled', questionId: this.current?.question.id, skipReason: 'user_barge_in' });
-        this.setState('listening');
     }
 
     // ── pipeline ──────────────────────────────────────────────────────────
@@ -421,11 +307,6 @@ export class AutoAnswerController {
         const meetingGeneration = candidate.meetingGeneration ?? this.host.meetingGeneration();
         const id = this.idFor(candidate);
         this.clearHold();
-        if (this.droppedForUser && this.droppedForUser.committed.candidate.startedAt !== candidate.startedAt) this.forgetDroppedForUser();
-        // Each commit — a new question or a longer revision of the held one — gets
-        // its own hold budget. It used to be reset only on dispatch, so a
-        // revision inherited an exhausted budget and was dropped as incomplete.
-        this.channels.resetHold();
         // The interviewer moved on: a standing offer for an OLDER question is stale.
         if (this.activeOffer && this.activeOffer.question.id !== id) this.retractOffer('topic_change');
 
@@ -545,7 +426,6 @@ export class AutoAnswerController {
             lastAnsweredText: this.lastDispatchedText,
             queueDepth: this.queue.depth(),
             maxQueueDepth: MAX_QUEUE_DEPTH,
-            userChannelClear: !this.channels.isUserSpeaking(),
             thresholds: this.thresholds,
         });
         this.emit({ name: 'auto_answer_decision', questionId: question.id, action: policy.action, skipReason: policy.reason === 'ok' ? undefined : policy.reason, answerability: question.answerability });
@@ -582,50 +462,10 @@ export class AutoAnswerController {
         }
     }
 
-    /** The dual-channel gate, then the rhetorical hold: dispatch now, hold, or drop. */
+    /** The interviewer-channel gate, then the rhetorical hold: dispatch now or hold. */
     private gateAndDispatch(committed: Committed): void {
         const now = this.clock.now();
-        const userStartedAt = this.channels.getLastUserStartedAt();
-        const unresolvedUserSpeech = this.channels.isUserSpeaking()
-            && !this.channels.didCurrentUserSpeechStartInOverlap();
-        const userStartedAfterQuestion = userStartedAt !== null
-            && userStartedAt >= committed.candidate.lastUpdatedAt
-            && !this.channels.didCurrentUserSpeechStartInOverlap();
-        // Speaker leakage can trip the mic VAD before the interviewer FINAL
-        // reaches us. In that ordering, userStartedAt predates
-        // candidate.lastUpdatedAt, so the old `userStartedAfterQuestion` guard
-        // skipped reconciliation and dropped the question milliseconds before
-        // the transcript echo matcher proved it was the same speaker audio.
-        // Give every unresolved mic edge present at commit one bounded grace
-        // window. A real candidate response is still dropped after 800 ms;
-        // confirmed leakage is cleared by onConfirmedMicEcho in the meantime.
-        const echoGraceStartedAt = userStartedAfterQuestion && userStartedAt !== null
-            ? Math.max(userStartedAt, committed.committedAt)
-            : committed.committedAt;
-        const echoGraceRemaining = unresolvedUserSpeech
-            ? MIC_ECHO_RECONCILIATION_MS - (now - echoGraceStartedAt)
-            : 0;
-        if (unresolvedUserSpeech && echoGraceRemaining > 0) {
-            this.clearHold();
-            this.holdTimer = this.clock.setTimeout(() => {
-                this.holdTimer = null;
-                if (this.current !== committed) return;
-                this.decide(committed, false);
-            }, echoGraceRemaining);
-            return;
-        }
-        if (userStartedAfterQuestion) {
-            this.dropPendingForUser(committed);
-            return;
-        }
-        const verdict = this.channels.verdict(now);
-        if (verdict.kind === 'drop') {
-            if (verdict.reason === 'user_answering') this.rememberDroppedForUser(committed);
-            this.turns.markDispatched();
-            this.skip(verdict.reason, committed.question);
-            this.setState('listening');
-            return;
-        }
+        const verdict = this.channels.verdict();
         if (verdict.kind === 'hold') {
             if (this.channels.isInterviewerSpeaking()) this.turns.holdForInterviewer();
             this.clearHold();
@@ -705,7 +545,6 @@ export class AutoAnswerController {
         this.lastDispatchedText = question.text;
         this.dedup.remember({ id: question.id, text: question.text, committedAt: now, meetingGeneration: question.meetingGeneration });
         this.turns.markDispatched();
-        this.channels.resetHold();
         this.emit({
             name: 'auto_answer_committed', questionId: question.id, dialogueAct: question.dialogueAct,
             answerability: question.answerability, endpointSource: question.endpointSource,
@@ -816,43 +655,6 @@ export class AutoAnswerController {
     }
     private pendingId: string | null = null;
     private pendingIdStartedAt: number | null = null;
-    /** A question dropped for the user's speech, kept until that speech proves to be an answer. */
-    private droppedForUser: { committed: Committed; words: number; timer: ClockTimer | null } | null = null;
-    /** Words in the user's finals since the interviewer's last final — an answer can be transcribed before the drop. */
-    private userWordsSinceInterviewer = 0;
-
-    private rememberDroppedForUser(committed: Committed): void {
-        this.forgetDroppedForUser();
-        this.droppedForUser = { committed, words: this.userWordsSinceInterviewer, timer: null };
-    }
-
-    private forgetDroppedForUser(): void {
-        if (this.droppedForUser?.timer) this.clock.clearTimeout(this.droppedForUser.timer);
-        this.droppedForUser = null;
-    }
-
-    /** The user's speech ended: if it never became a real answer, answer the dropped question. */
-    private armFalseBargeInRecovery(): void {
-        const dropped = this.droppedForUser;
-        if (!dropped) return;
-        if (dropped.timer) this.clock.clearTimeout(dropped.timer);
-        dropped.timer = this.clock.setTimeout(() => {
-            dropped.timer = null;
-            if (this.droppedForUser !== dropped || this.channels.isUserSpeaking()) return;
-            this.droppedForUser = null;
-            if (dropped.words >= FALSE_BARGE_IN_MIN_WORDS) return;
-            if (this.current && this.current !== dropped.committed) return; // the interviewer moved on
-            this.host.log?.(`[AutoAnswer] recovered: ${dropped.committed.question.id} (no answer from the user)`);
-            // That mic speech was not an answer: clear it like confirmed echo so
-            // the gate does not drop the question for it a second time.
-            this.channels.suppressConfirmedUserEcho(this.clock.now());
-            this.channels.resetHold(); // a fresh decision gets a fresh hold budget
-            this.current = dropped.committed;
-            this.currentStartedAt = dropped.committed.candidate.startedAt;
-            this.setState('question_complete');
-            this.evaluate(++this.evaluation);
-        }, FALSE_BARGE_IN_RECOVERY_MS);
-    }
 
     private safeScore(candidate: AutoAnswerCandidate, id: string) {
         try {
@@ -895,18 +697,6 @@ export class AutoAnswerController {
         this.rhetoricalHold = false;
     }
 
-    private dropPendingForUser(committed: Committed): void {
-        this.rememberDroppedForUser(committed);
-        ++this.evaluation;
-        this.clearHold();
-        const dropped = this.queue.depth();
-        this.queue.clear();
-        this.stopRetry();
-        this.turns.markDispatched();
-        this.skip('user_answering', committed.question, { queueDepth: dropped });
-        this.setState('listening');
-    }
-
     private showOffer(question: AutoAnswerQuestion): void {
         if (this.activeOffer) this.retractOffer('replaced');
         const timer = this.clock.setTimeout(() => {
@@ -922,7 +712,7 @@ export class AutoAnswerController {
         if (!offer) return;
         this.activeOffer = null;
         this.clock.clearTimeout(offer.timer);
-        this.emit({ name: 'auto_answer_cancelled', questionId: offer.question.id, action: 'offer', skipReason: reason === 'user_answering' ? 'user_answering' : undefined });
+        this.emit({ name: 'auto_answer_cancelled', questionId: offer.question.id, action: 'offer' });
         try { this.host.retractOffer?.(offer.question.id, reason); } catch { /* never break the pipeline */ }
     }
 
@@ -947,12 +737,9 @@ export class AutoAnswerController {
     }
 
     private resetAll(): void {
-        this.forgetDroppedForUser();
-        this.userWordsSinceInterviewer = 0;
         this.dispatchCancellation?.abort('meeting_stop');
         this.dispatchCancellation = null;
         this.dispatchPreparing = false;
-        this.clearMicBargeIn();
         if (this.activeOffer) this.retractOffer('meeting_stop');
         this.turns.reset();
         this.clearHold();
