@@ -3284,8 +3284,8 @@ export class AppState {
         // The mic and system STT sockets are independent. Speaker leakage can
         // therefore commit on the mic before the matching system FINAL. Compare
         // with the latest system partial as well as the latest final so channel
-        // ordering cannot turn an echo into a false user barge-in. Check mic
-        // partials too: a final can arrive after the bounded VAD grace window.
+        // ordering cannot save an echo as the candidate's own words. Check mic
+        // partials too.
         const echoReference = [
           this._lastInterviewerFinal
             ? { ...this._lastInterviewerFinal, final: true }
@@ -3303,7 +3303,6 @@ export class AppState {
               referenceFinal: echoReference.final,
             });
           }
-          this.autoAnswerController.onConfirmedMicEcho(transcriptTimestamp);
           if (segment.isFinal) this.resolveMicFinalizeWaiters();
           return;
         }
@@ -3963,9 +3962,6 @@ export class AppState {
       if (this.microphoneCapture === capture) {
         this.googleSTT_User?.notifySpeechEnded?.();
       }
-    });
-    capture.on('speech_edge', (edge: SpeechEdge) => {
-      if (this.microphoneCapture === capture) this.autoAnswerController.onSpeechEdge(edge);
     });
     // setupMicRecoveryHandler registers its own 'error' listener.
     this.setupMicRecoveryHandler();

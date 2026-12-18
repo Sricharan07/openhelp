@@ -1,7 +1,6 @@
 /**
  * Auto Answer subsystem types (spec V2 §4 verbatim, plus the V3 additions:
- * TranscriptEndpointEvent.confidence, the user_answering / user_barge_in skip
- * reasons, and the ternary dispatch action 'offer').
+ * TranscriptEndpointEvent.confidence and the ternary dispatch action 'offer').
  *
  * Nothing in this file has behaviour. Every threshold lives next to the code
  * that applies it, as a named constant, commented as unfitted.
@@ -121,9 +120,6 @@ export type AutoAnswerSkipReason =
     | 'cooldown'
     | 'stale_generation'
     | 'queue_full'
-    // V3 Amendment 1
-    | 'user_answering'
-    | 'user_barge_in'
     // Lifecycle reasons carried over from the PR #497 gate and the Phase 1 pending slot
     | 'no_question'
     | 'already_answered'

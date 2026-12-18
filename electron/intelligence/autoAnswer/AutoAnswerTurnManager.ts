@@ -85,7 +85,7 @@ export interface TurnManagerEvents {
     /** Normalized endpoint event, for telemetry and Phase 5 fusion. */
     onEndpointEvent?(event: TranscriptEndpointEvent): void;
     /** An accumulation with finals was abandoned without a commit (a user turn closed it). */
-    onDiscard?(candidate: AutoAnswerCandidate, reason: 'user_turn' | 'gap'): void;
+    onDiscard?(candidate: AutoAnswerCandidate, reason: 'gap'): void;
 }
 
 interface Accumulation {
@@ -161,13 +161,13 @@ export class AutoAnswerTurnManager {
         }
     }
 
-    /** Every transcript segment, any speaker. Non-interviewer finals close the accumulation. */
+    /**
+     * Every transcript segment, any speaker. Only the interviewer's build a
+     * turn: the candidate starting to answer does not end or discard it.
+     */
     ingest(segment: TranscriptSegment, meetingGeneration?: number): void {
         const now = this.clock.now();
-        if (segment.speaker !== 'interviewer') {
-            if (segment.final && (segment.text ?? '').trim()) this.closeAccumulation('user_turn');
-            return;
-        }
+        if (segment.speaker !== 'interviewer') return;
         const text = (segment.text ?? '').trim();
         if (!text) return;
 
@@ -369,12 +369,12 @@ export class AutoAnswerTurnManager {
         this.events.onCommit(candidate);
     }
 
-    private closeAccumulation(reason: 'user_turn' | 'gap'): void {
+    private closeAccumulation(reason: 'gap'): void {
         this.disarm();
         const acc = this.acc;
         this.acc = null;
         if (acc && acc.segments.length > 0) this.events.onDiscard?.(this.snapshot(acc, 'quiet_window'), reason);
-        // A user turn means the previous commit is answered/abandoned; no revision after it.
+        // After a long gap the previous commit is finished; no revision after it.
         if (this.lastCommit) this.lastCommit.dispatched = true;
     }
 

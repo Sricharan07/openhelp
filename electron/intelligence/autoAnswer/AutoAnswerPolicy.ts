@@ -58,9 +58,6 @@ export interface AutoAnswerPolicyInput {
     queueDepth: number;
     maxQueueDepth: number;
 
-    /** The dual-channel gate said the boundary is clean right now. */
-    userChannelClear: boolean;
-
     thresholds?: AutoAnswerThresholds;
 }
 
@@ -104,8 +101,6 @@ export function evaluateAutoAnswerPolicy(input: AutoAnswerPolicyInput): AutoAnsw
         return { action: 'queue', reason: 'ok', question };
     }
     if (!input.engineAccepting) return { action: 'queue', reason: 'cooldown', question };
-
-    if (!input.userChannelClear) return { action: 'wait', reason: 'user_answering', question };
 
     return { action: 'auto', reason: 'ok', question };
 }
