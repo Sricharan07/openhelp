@@ -12,6 +12,7 @@ import { useShortcuts } from '../../hooks/useShortcuts';
 import { useResolvedTheme } from '../../hooks/useResolvedTheme';
 import { isMac, getModifierSymbol } from '../../utils/platformUtils';
 import openhelpIcon from '../icon.png';
+import openhelpGlyph from '../../assets/logo.webp';
 import zoomCaptureModeScreenshot from '../../assets/zoom-capture-mode.png';
 
 // ----------------------
@@ -53,7 +54,7 @@ const MockAppInterface = () => {
                         {/* Logo Button */}
                         <div className="w-8 h-8 rounded-full bg-bg-item-active flex items-center justify-center border border-border-muted overflow-hidden">
                             <img
-                                src={openhelpIcon}
+                                src={openhelpGlyph}
                                 alt="OpenHelp"
                                 className="w-[20px] h-[20px] object-contain"
                                 style={{ filter: isLight ? 'brightness(0)' : 'brightness(0) invert(1)', opacity: 0.9 }}
@@ -261,7 +262,7 @@ const MockMeetingInterfaceAnim = () => {
                             </div>
                             <div className="flex items-start gap-3">
                                 <div className="mt-0.5 w-5 h-5 rounded-full bg-bg-input flex items-center justify-center border border-border-subtle shrink-0">
-                                    <img src={openhelpIcon} alt="AI" className="w-3 h-3 opacity-50 object-contain force-black-icon" />
+                                    <img src={openhelpGlyph} alt="AI" className="w-3 h-3 opacity-50 object-contain force-black-icon" />
                                 </div>
                                 <div>
                                     <div className="text-[10px] text-text-tertiary mb-1 font-medium">10:35 AM</div>
@@ -292,7 +293,7 @@ const MockMeetingChatAnim = () => {
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle shrink-0">
                 <div className="flex items-center gap-2 text-text-tertiary">
-                    <img src={openhelpIcon} className="w-3.5 h-3.5 force-black-icon opacity-50" alt="logo" />
+                    <img src={openhelpGlyph} className="w-3.5 h-3.5 force-black-icon opacity-50" alt="logo" />
                     <span className="text-[13px] font-medium">Search this meeting</span>
                 </div>
                 <X size={16} className="text-text-tertiary" />
@@ -466,7 +467,7 @@ const MockPillControlsAnim = () => {
             {/* Logo → Launcher */}
             <div className="flex items-center gap-3 p-3 bg-bg-elevated border border-border-subtle rounded-xl">
                 <div className="w-8 h-8 rounded-full bg-bg-item-active flex items-center justify-center border border-border-muted shrink-0 shadow-sm">
-                    <img src={openhelpIcon} alt="Logo" className="w-[18px] h-[18px] object-contain force-black-icon opacity-90" />
+                    <img src={openhelpGlyph} alt="Logo" className="w-[18px] h-[18px] object-contain force-black-icon opacity-90" />
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
                 <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -602,7 +603,7 @@ const MockProviderSelectionAnim = () => {
     }, []);
 
     const options = [
-        { id: 'openhelp', label: 'OpenHelp API', badge: '', recommended: false, desc: 'Requires a compatible self-hosted server', color: 'indigo', icon: <img src={openhelpIcon} className={`w-[14px] h-[14px] object-contain opacity-80 ${isLight ? '' : 'filter brightness-0 invert'}`} alt="OpenHelp" /> },
+        { id: 'openhelp', label: 'OpenHelp API', badge: '', recommended: false, desc: 'Requires a compatible self-hosted server', color: 'indigo', icon: <img src={isLight ? openhelpIcon : openhelpGlyph} className="w-[14px] h-[14px] object-contain opacity-80" alt="OpenHelp" /> },
         { id: 'deepgram', label: 'Deepgram Nova-3', badge: 'Saved', recommended: false, desc: 'High-accuracy REST transcription', color: 'purple', icon: <Mic size={14} /> },
         { id: 'google', label: 'Google Cloud', badge: 'Saved', recommended: false, desc: 'gRPC streaming via Service Account', color: 'blue', icon: <Mic size={14} /> },
         { id: 'groq', label: 'Groq Whisper', badge: '', recommended: false, desc: 'Fast LPU whisper transcription', color: 'orange', icon: <Mic size={14} /> },

@@ -27,10 +27,27 @@ test('the pilot serves only versioned website assets alongside the API', () => {
     assert.ok(caddy.includes('/' + name));
   }
   const html = readFileSync(new URL('../downloads/index.html', import.meta.url), 'utf8');
+  // A missing allowlist entry breaks the deployed site even when local previews work.
+  const css = readFileSync(new URL('../downloads/assets/site.css', import.meta.url), 'utf8');
+  const assets = [
+    ...Array.from(html.matchAll(/(?:src|href|data-poses)="\/?assets\/([^"?#]+)/g), match => match[1]),
+    ...Array.from(css.matchAll(/url\("([^"]+)"\)/g), match => match[1]),
+  ];
+  for (const asset of new Set(assets)) {
+    assert.ok(config['/srv/openhelp/assets/' + asset], asset);
+  }
   // Always the newest release, so a new version needs no new page.
   const releases = 'https://github.com/Sricharan07/openhelp/releases/latest';
   for (const asset of ['OpenHelp-mac-arm64.dmg', 'OpenHelp-mac-x64.dmg', 'OpenHelp-win-x64.exe', 'SHA256SUMS.txt']) {
     assert.ok(html.includes(`${releases}/download/${asset}"`), asset);
   }
   assert.doesNotMatch(html, /releases\/(tag|download)\//);
+});
+
+test('the homepage and demo use the same wave as the app icons', () => {
+  const read = name => readFileSync(new URL('../downloads/' + name, import.meta.url), 'utf8');
+  const mark = read('assets/mark.svg').match(/<g\b.*?<\/g>/s)[0];
+  const html = read('index.html');
+  assert.equal(html.match(/<symbol id="wave"[^>]*>(.*?)<\/symbol>/s)[1].trim(), mark);
+  assert.equal(html.match(/href="#wave"/g).length, 3); // Header, call overlay and footer.
 });

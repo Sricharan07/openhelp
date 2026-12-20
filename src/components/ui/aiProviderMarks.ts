@@ -53,7 +53,7 @@ export const AI_PROVIDER_BRANDS: Record<string, { mono: string; brand: string }>
     codex:    { mono: 'CX', brand: '#10A37F' },
     litellm:  { mono: 'LL', brand: '#8B5CF6' },
     ollama:   { mono: 'OL', brand: '#9CA3AF' },
-    openhelp: { mono: 'NA', brand: '#7C9CF5' },
+    openhelp: { mono: 'OH', brand: '#1764FF' },
 };
 
 /** Raster marks, rendered as <img>. See AI_PROVIDER_MARKS for the inlined SVGs. */

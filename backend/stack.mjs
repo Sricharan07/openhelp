@@ -65,7 +65,10 @@ WantedBy=multi-user.target
 `;
 
 const downloadsFiles = [
-  'index.html', 'assets/site.css', 'assets/site.js', 'assets/icons.svg', 'assets/alpine.webp',
+  'index.html', 'assets/site.css', 'assets/site.js', 'assets/brain.js',
+  'assets/brain.webp', 'assets/brain-poses.webp', 'assets/sky.webp', 'assets/calls.webp',
+  'assets/desktop-bar.png', 'assets/desktop-bar-wide.png',
+  'assets/GeistPixel-Circle.woff2', 'assets/GeistMono-Regular.woff2', 'assets/geist-license.txt',
   'assets/icon_128x128.png', 'assets/InterVariable.woff2', 'assets/LICENSE.txt', 'assets/lucide-license.txt',
 ];
 

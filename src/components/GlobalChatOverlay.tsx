@@ -4,7 +4,7 @@ import { X, Copy, Check, Globe, ArrowUp } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import ReactMarkdown from 'react-markdown';
 import { genMessageId } from '../utils/messageId';
-import openhelpIcon from './icon.png';
+import openhelpIcon from '../assets/logo.webp';
 import { useResolvedTheme } from '../hooks/useResolvedTheme';
 import { shouldSearchMeetingMemory } from '../lib/globalChatRouting.mjs';
 

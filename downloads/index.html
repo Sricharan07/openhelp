@@ -2,102 +2,237 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Download OpenHelp for Mac and Windows</title>
-  <meta name="description" content="Get the OpenHelp desktop assistant for Mac and Windows. Local or hosted transcription, AI chat, and meeting notes.">
-  <link rel="icon" href="/assets/icon_128x128.png">
-  <link rel="preload" as="font" href="/assets/InterVariable.woff2" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/site.css">
-  <script defer src="/assets/site.js"></script>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>OpenHelp | AI for interviews and meetings</title>
+  <meta name="description" content="OpenHelp uses live transcripts, your notes, and screen context to suggest answers during interviews and meetings. Open-source for macOS and Windows.">
+  <link rel="icon" type="image/png" href="assets/icon_128x128.png?v=2">
+  <link rel="apple-touch-icon" href="assets/icon_128x128.png">
+  <link rel="preload" as="font" href="assets/GeistPixel-Circle.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="assets/GeistMono-Regular.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/brain.js" defer></script>
+  <script src="assets/site.js" defer></script>
 </head>
-<body>
-  <main>
-    <section class="hero" aria-labelledby="title">
-      <header>
-        <a class="brand" href="/" aria-label="OpenHelp home"><img src="/assets/icon_128x128.png" alt="" width="38" height="38">OpenHelp</a>
-        <nav aria-label="Main">
-          <a href="#downloads">Downloads</a>
-          <a href="#faq">FAQ</a>
-          <a class="github" href="https://github.com/Sricharan07/openhelp" aria-label="GitHub repository"><svg aria-hidden="true"><use href="/assets/icons.svg#github"></use></svg><span>GitHub</span></a>
-        </nav>
-      </header>
-      <div class="center">
-        <a class="version" href="https://github.com/Sricharan07/openhelp/releases/latest"><span></span>Latest version <b>/</b> Pilot <svg aria-hidden="true"><use href="/assets/icons.svg#external"></use></svg></a>
-        <h1 id="title">OpenHelp</h1>
-        <p>Live transcripts, AI answers, and meeting notes<br class="wide"> in one open-source desktop app.</p>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="wave" viewBox="0 0 100 100" fill="currentColor"><g transform="translate(16.7 4.5) scale(.91) skewX(-15)">
+    <rect x="3" y="31" width="19" height="45" rx="9.5"/>
+    <rect x="28" y="6" width="19" height="88" rx="9.5"/>
+    <rect x="53" y="6" width="19" height="88" rx="9.5"/>
+    <rect x="78" y="24" width="19" height="45" rx="9.5"/>
+    <rect x="37" y="40" width="26" height="20"/>
+  </g>
+</symbol>
+  <!-- Brand marks: Font Awesome Free by Fonticons, Inc. (CC BY 4.0); UI icons: Lucide (ISC). -->
+  <!-- https://fontawesome.com/license/free | https://lucide.dev/license -->
+  <symbol id="apple" stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 384 512"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"></path></symbol>
+  <symbol id="windows" stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512"><path d="M0 93.7l183.6-25.3v177.4H0V93.7zm0 324.6l183.6 25.3V268.4H0v149.9zm203.8 28L448 480V268.4H203.8v177.9zm0-380.6v180.1H448V32L203.8 65.7z"></path></symbol>
+  <symbol id="github" stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 496 512"><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"></path></symbol>
+  <symbol id="external" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7h10v10"></path><path d="M7 17 17 7"></path></symbol>
+  <symbol id="download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" x2="12" y1="15" y2="3"></line></symbol>
+  <symbol id="plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="M12 5v14"></path></symbol>
+  <symbol id="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"></path></symbol>
+  <symbol id="Wifi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01"></path><path d="M2 8.82a15 15 0 0 1 20 0"></path><path d="M5 12.859a10 10 0 0 1 14 0"></path><path d="M8.5 16.429a5 5 0 0 1 7 0"></path></symbol>
+  <symbol id="BatteryFull" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="10" x="2" y="7" rx="2" ry="2"></rect><line x1="22" x2="22" y1="11" y2="13"></line><line x1="6" x2="6" y1="11" y2="13"></line><line x1="10" x2="10" y1="11" y2="13"></line><line x1="14" x2="14" y1="11" y2="13"></line></symbol>
+  <symbol id="Search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></symbol>
+  <symbol id="Mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></symbol>
+  <symbol id="MicOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="22" y1="2" y2="22"></line><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"></path><path d="M5 10v2a7 7 0 0 0 12 5"></path><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"></path><path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path><line x1="12" x2="12" y1="19" y2="22"></line></symbol>
+  <symbol id="Video" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></symbol>
+  <symbol id="ArrowUpFromLine" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 9-6-6-6 6"></path><path d="M12 3v14"></path><path d="M5 21h14"></path></symbol>
+  <symbol id="ChevronUp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"></path></symbol>
+  <symbol id="Pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></symbol>
+  <symbol id="CornerDownRight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 10 20 15 15 20"></polyline><path d="M4 4v7a4 4 0 0 0 4 4h12"></path></symbol>
+  <symbol id="ScanSearch" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"></path><path d="M17 3h2a2 2 0 0 1 2 2v2"></path><path d="M21 17v2a2 2 0 0 1-2 2h-2"></path><path d="M7 21H5a2 2 0 0 1-2-2v-2"></path><circle cx="12" cy="12" r="3"></circle><path d="m16 16-1.9-1.9"></path></symbol>
+  <symbol id="MessageSquare" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></symbol>
+  <symbol id="RefreshCw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></symbol>
+  <symbol id="CircleHelp" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></symbol>
+  <symbol id="Zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"></path></symbol>
+  <symbol id="Maximize2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" x2="14" y1="3" y2="10"></line><line x1="3" x2="10" y1="21" y2="14"></line></symbol>
+  <symbol id="Minimize2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" x2="21" y1="10" y2="3"></line><line x1="3" x2="10" y1="21" y2="14"></line></symbol>
+  <symbol id="Maximize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></symbol>
+  <symbol id="Minimize" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></symbol>
+  <symbol id="Copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></symbol>
+  <symbol id="Check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></symbol>
+  <symbol id="Users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></symbol>
+  <symbol id="BriefcaseBusiness" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12h.01"></path><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"></path><path d="M22 13a18.15 18.15 0 0 1-20 0"></path><rect width="20" height="14" x="2" y="6" rx="2"></rect></symbol>
+  <symbol id="SkipForward" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" x2="19" y1="5" y2="19"></line></symbol>
+  <symbol id="Play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"></polygon></symbol>
+  <symbol id="Pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"></rect><rect x="6" y="4" width="4" height="16" rx="1"></rect></symbol>
+  <symbol id="RotateCcw" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path></symbol>
+  <symbol id="AudioLines" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10v3"></path><path d="M6 6v11"></path><path d="M10 3v18"></path><path d="M14 8v7"></path><path d="M18 5v13"></path><path d="M22 10v3"></path></symbol>
+  <symbol id="ArrowRight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  </svg>
+  <header>
+    <div class="grid">
+      <a class="brand" href="#top" aria-label="OpenHelp home"><svg aria-hidden="true"><use href="#wave"></use></svg>OpenHelp</a>
+      <nav aria-label="Main">
+        <a href="#demo">demo</a>
+        <a href="#downloads">downloads</a>
+        <a href="#faq">faq</a>
+      </nav>
+      <a class="repo" href="https://github.com/Sricharan07/openhelp" aria-label="OpenHelp on GitHub"><svg aria-hidden="true"><use href="#github"></use></svg><span>github</span> <svg aria-hidden="true"><use href="#external"></use></svg></a>
+      <a class="solid" href="#downloads">get openhelp <svg aria-hidden="true"><use href="#ArrowRight"></use></svg></a>
+    </div>
+  </header>
+  <main class="grid">
+    <section class="mast" aria-labelledby="title">
+      <div class="intro">
+        <h1 id="title">AI for interviews<br>and <em>meetings.</em></h1>
+        <p>OpenHelp listens to your call and suggests answers based on your notes, résumé, and what’s on screen.</p>
         <div class="actions">
-          <details class="mac">
-            <summary><svg aria-hidden="true"><use href="/assets/icons.svg#apple"></use></svg>Download for Mac <svg aria-hidden="true"><use href="/assets/icons.svg#chevron"></use></svg></summary>
-            <div class="picker">
-              <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-arm64.dmg">Apple silicon <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></a>
-              <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-x64.dmg">Intel <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></a>
+          <details id="mac">
+            <summary class="solid">download <svg aria-hidden="true"><use href="#chevron"></use></svg><span><svg aria-hidden="true"><use href="#apple"></use></svg><svg aria-hidden="true"><use href="#windows"></use></svg></span></summary>
+            <div class="menu">
+              <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-arm64.dmg"><svg aria-hidden="true"><use href="#apple"></use></svg> Mac, Apple silicon <svg aria-hidden="true"><use href="#download"></use></svg></a>
+              <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-x64.dmg"><svg aria-hidden="true"><use href="#apple"></use></svg> Mac, Intel <svg aria-hidden="true"><use href="#download"></use></svg></a>
+              <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-win-x64.exe"><svg aria-hidden="true"><use href="#windows"></use></svg> Windows, 64-bit <svg aria-hidden="true"><use href="#download"></use></svg></a>
             </div>
           </details>
-          <a class="windows" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-win-x64.exe"><svg aria-hidden="true"><use href="/assets/icons.svg#windows"></use></svg>Download for Windows</a>
+          <a class="watch" href="#demo"><svg aria-hidden="true"><use href="#Play"></use></svg> play demo</a>
+        </div>
+        <a class="license" href="https://github.com/Sricharan07/openhelp/blob/main/LICENSE">open source · apache 2.0 <svg aria-hidden="true"><use href="#external"></use></svg></a>
+      </div>
+      <div class="print">
+        <button class="mechanism" type="button" aria-label="Open or close the mechanical brain" title="Open or close" disabled>
+          <img alt="" src="assets/brain.webp" width="1320" height="1320">
+          <canvas width="1320" height="1320" data-poses="assets/brain-poses.webp" aria-hidden="true"></canvas>
+        </button>
+        <button class="motion" type="button" aria-label="Pause animation" title="Pause animation" hidden>
+          <svg aria-hidden="true"><use href="#Pause"></use></svg>
+        </button>
+      </div>
+    </section>
+
+    <section id="demo" aria-label="OpenHelp demo with sample conversations">
+      <div class="player">
+        <div class="desktop">
+          <div class="finder" aria-hidden="true">
+            <svg aria-hidden="true"><use href="#apple"></use></svg><b>Finder</b>
+            <span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span>
+            <span class="system"><svg aria-hidden="true"><use href="#Wifi"></use></svg><svg aria-hidden="true"><use href="#BatteryFull"></use></svg><svg aria-hidden="true"><use href="#Search"></use></svg><span>Tue 10:14 AM</span></span>
+          </div>
+
+          <div class="call" role="img" aria-label="Sample video call with Maya and Jordan">
+            <div class="call-head"><i></i><span>Design interview</span></div>
+            <div class="feeds">
+              <div class="feed speaker">
+                <div class="portrait"></div>
+                <span class="name"><svg aria-hidden="true"><use href="#AudioLines"></use></svg><span>Maya Chen</span></span>
+              </div>
+              <div class="feed self">
+                <div class="portrait"></div>
+                <span class="name"><svg aria-hidden="true"><use href="#MicOff"></use></svg>Jordan (You)</span>
+              </div>
+            </div>
+            <div class="call-bottom">
+              <span><svg aria-hidden="true"><use href="#MicOff"></use></svg>Unmute</span>
+              <span><svg aria-hidden="true"><use href="#Video"></use></svg>Stop Video</span>
+              <span><svg aria-hidden="true"><use href="#Users"></use></svg>Participants</span>
+              <span><svg aria-hidden="true"><use href="#MessageSquare"></use></svg>Chat</span>
+              <span><svg aria-hidden="true"><use href="#ArrowUpFromLine"></use></svg>Share</span>
+              <span>End</span>
+            </div>
+          </div>
+
+          <div class="overlay" role="group" aria-label="OpenHelp sample overlay">
+            <div class="top-pill">
+              <span><svg aria-hidden="true"><use href="#wave"></use></svg></span>
+              <button type="button" class="fold" aria-expanded="true" aria-controls="answer-panel"><svg aria-hidden="true"><use href="#ChevronUp"></use></svg><span>Hide</span></button>
+              <button type="button" class="stop" aria-label="End demo session" title="End demo session"></button>
+            </div>
+            <div class="panel-wrap">
+              <button type="button" class="widen" title="Expand answer panel" aria-label="Expand answer panel"><svg aria-hidden="true"><use href="#Maximize2"></use></svg></button>
+              <div class="answer-panel" id="answer-panel">
+                <div class="transcript"><span>How did you know the checkout redesign worked?</span></div>
+                <div class="reply">
+                  <p>We ran a test for a month. With guest checkout, <strong>18% more people completed their orders.</strong> Repeat purchases held steady, too.</p>
+                  <span class="thinking" role="status" aria-label="Preparing an answer" hidden><i></i><i></i><i></i></span>
+                  <button type="button" class="copy" title="Copy sample answer" aria-label="Copy sample answer"><svg aria-hidden="true"><use href="#Copy"></use></svg></button>
+                </div>
+                <div class="quick" role="group" aria-label="Sample quick actions">
+                  <button type="button" data-action="0"><svg aria-hidden="true"><use href="#Pencil"></use></svg>What to answer?</button>
+                  <button type="button" data-action="1"><svg aria-hidden="true"><use href="#CornerDownRight"></use></svg>Continue my answer</button>
+                  <button type="button" data-action="2"><svg aria-hidden="true"><use href="#ScanSearch"></use></svg>Review screen</button>
+                  <button type="button" data-action="3"><svg aria-hidden="true"><use href="#MessageSquare"></use></svg>Clarify</button>
+                  <button type="button" data-action="4"><svg aria-hidden="true"><use href="#RefreshCw"></use></svg>Recap</button>
+                  <button type="button" data-action="5"><svg aria-hidden="true"><use href="#CircleHelp"></use></svg>Follow Up Question</button>
+                  <button type="button" data-action="6"><svg aria-hidden="true"><use href="#Zap"></use></svg>Answer</button>
+                </div>
+                <!-- Captured from the desktop renderer using a simulated meeting. -->
+                <div class="composer" role="img" aria-label="OpenHelp question field and model controls">
+                  <img src="assets/desktop-bar.png" width="574" height="86" alt="" draggable="false">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="transport">
+          <button type="button" class="toggle" title="Play demo" aria-label="Play demo"><svg aria-hidden="true"><use href="#Play"></use></svg></button>
+          <time class="elapsed">0:00</time>
+          <input type="range" aria-label="Demo position" min="0" max="32" step=".1" value="0">
+          <time>0:32</time>
+          <button type="button" class="more" title="Next question" aria-label="Next question"><svg aria-hidden="true"><use href="#SkipForward"></use></svg></button>
+          <div class="sessions" role="group" aria-label="Demo session">
+            <button type="button" data-session="0" aria-pressed="true"><svg aria-hidden="true"><use href="#BriefcaseBusiness"></use></svg>Interview</button>
+            <button type="button" data-session="1" aria-pressed="false"><svg aria-hidden="true"><use href="#Users"></use></svg>Team sync</button>
+          </div>
+          <button type="button" class="enlarge" title="Full screen" aria-label="Full screen"><svg aria-hidden="true"><use href="#Maximize"></use></svg></button>
         </div>
       </div>
     </section>
-    <section class="wrap" id="downloads" aria-labelledby="files-title">
-      <div class="heading">
-        <h2 id="files-title">All downloads</h2>
-        <a href="https://github.com/Sricharan07/openhelp/releases/latest">Release notes <svg aria-hidden="true"><use href="/assets/icons.svg#external"></use></svg></a>
+
+    <section class="sheet" id="downloads">
+      <div>
+        <h2>Downloads</h2>
+        <a class="link" href="https://github.com/Sricharan07/openhelp/releases/latest">Release notes <svg aria-hidden="true"><use href="#external"></use></svg></a>
       </div>
-      <div class="list">
-        <a class="file" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-arm64.dmg" aria-label="Download macOS, Apple silicon">
-          <svg aria-hidden="true"><use href="/assets/icons.svg#apple"></use></svg>
-          <span class="platform">macOS</span>
-          <span class="chip">Apple silicon</span>
-          <span class="format">DMG</span>
-          <span class="get">Download <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></span>
-        </a>
-        <a class="file" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-x64.dmg" aria-label="Download macOS, Intel">
-          <svg aria-hidden="true"><use href="/assets/icons.svg#apple"></use></svg>
-          <span class="platform">macOS</span>
-          <span class="chip">Intel</span>
-          <span class="format">DMG</span>
-          <span class="get">Download <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></span>
-        </a>
-        <a class="file" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-win-x64.exe" aria-label="Download Windows, 64-bit">
-          <svg aria-hidden="true"><use href="/assets/icons.svg#windows"></use></svg>
-          <span class="platform">Windows</span>
-          <span class="chip">64-bit</span>
-          <span class="format">EXE</span>
-          <span class="get">Download <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></span>
-        </a>
-      </div>
-      <div class="signing">
-        <svg aria-hidden="true"><use href="/assets/icons.svg#security"></use></svg><span>Mac: signed and notarized. Windows: unsigned.</span>
-        <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums <svg aria-hidden="true"><use href="/assets/icons.svg#download"></use></svg></a>
+      <div>
+        <a class="build" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-arm64.dmg"><svg aria-hidden="true"><use href="#apple"></use></svg><b>Mac</b><span>Apple silicon</span><small>DMG</small><svg aria-hidden="true"><use href="#download"></use></svg></a>
+        <a class="build" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-mac-x64.dmg"><svg aria-hidden="true"><use href="#apple"></use></svg><b>Mac</b><span>Intel</span><small>DMG</small><svg aria-hidden="true"><use href="#download"></use></svg></a>
+        <a class="build" href="https://github.com/Sricharan07/openhelp/releases/latest/download/OpenHelp-win-x64.exe"><svg aria-hidden="true"><use href="#windows"></use></svg><b>Windows</b><span>64-bit</span><small>EXE</small><svg aria-hidden="true"><use href="#download"></use></svg></a>
+        <p class="signing">Mac builds are signed and notarized. Windows is unsigned. <a href="https://github.com/Sricharan07/openhelp/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums</a></p>
       </div>
     </section>
-    <section id="faq" class="wrap" aria-labelledby="faq-title">
-      <h2 id="faq-title">Frequently asked questions</h2>
-      <details>
-        <summary>Which Mac download do I need? <svg aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg></summary>
-        <p>Open the Apple menu and choose About This Mac. An Apple M-series chip uses the Apple silicon download. For an Intel processor, choose Intel.</p>
-      </details>
-      <details>
-        <summary>Do I need an invite? <svg aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg></summary>
-        <p>Only for hosted chat and transcription. Enter your personal invite when OpenHelp opens, or add it later in Settings under Provider Keys. Without an invite, you can use local models or your own providers.</p>
-      </details>
-      <details>
-        <summary>What happens to my meeting data? <svg aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg></summary>
-        <p>Meeting history stays on your computer. With a hosted invite, the OpenHelp server sends chat and shared images to Anthropic or OpenAI and live audio to ElevenLabs. The server keeps usage counts, not meeting content. Provider policies still apply. Only capture or share content with permission.</p>
-      </details>
-      <details>
-        <summary>Why might my computer show a security warning? <svg aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg></summary>
-        <p>Apple has notarized both signed Mac downloads. The Windows installer is still unsigned. If a security warning blocks installation, use the <a href="https://github.com/Sricharan07/openhelp#run-from-source">source build</a> rather than disabling security checks.</p>
-      </details>
-      <details>
-        <summary>How do I get new versions? <svg aria-hidden="true"><use href="/assets/icons.svg#plus"></use></svg></summary>
-        <p>OpenHelp updates itself. It downloads a new version in the background, never during a session, and installs it when you quit. If you have version 0.1.0, download the app above once more and install it over the old one.</p>
-      </details>
+    <section class="sheet" id="faq">
+      <div>
+        <h2>FAQ</h2>
+        <a class="link" href="https://github.com/Sricharan07/openhelp/issues">Report an issue <svg aria-hidden="true"><use href="#external"></use></svg></a>
+      </div>
+      <div>
+        <details>
+          <summary>What does OpenHelp hear? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>OpenHelp can transcribe your microphone and the sound from your computer. It can also use screenshots for context. Get everyone’s permission before capturing or sharing a call.</p>
+        </details>
+        <details>
+          <summary>How do I use my own notes? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>Add your résumé, job description and prep notes to your interview mode. Choose that mode for the call. OpenHelp can then use those documents when you ask a question.</p>
+        </details>
+        <details>
+          <summary>Do I need an invite? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>Only for the hosted pilot. Without an invite, use local speech recognition with Ollama, or connect your own providers. You can add an invite later under Settings → Provider Keys.</p>
+        </details>
+        <details>
+          <summary>What leaves my computer? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>Meeting history stays on your device. Cloud providers can receive transcripts, audio, screenshots or document excerpts, depending on your settings.</p>
+          <p>The hosted pilot sends chat and images to Anthropic or OpenAI and audio to ElevenLabs. The server stores usage counts rather than meeting content. Provider policies still apply.</p>
+        </details>
+        <details>
+          <summary>Which installer should I use? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>On a Mac, open the Apple menu and choose About This Mac. For an M-series chip, pick Apple silicon. Intel Macs use the Intel build. Both Mac downloads are signed and notarized.</p>
+          <p>For Windows, use the 64-bit installer. It’s unsigned. If installation is blocked, <a href="https://github.com/Sricharan07/openhelp#run-from-source">build from source</a> rather than disabling security checks.</p>
+        </details>
+        <details>
+          <summary>How do updates work? <svg aria-hidden="true"><use href="#plus"></use></svg></summary>
+          <p>OpenHelp downloads updates outside of calls and installs them when you quit. On version 0.1.0, install the latest download over your current copy once to enable updates.</p>
+        </details>
+      </div>
     </section>
   </main>
-  <footer class="wrap">
-    <a class="brand" href="/"><img src="/assets/icon_128x128.png" alt="" width="26" height="26">OpenHelp</a>
+  <footer>
+    <a href="#top" class="brand"><svg aria-hidden="true"><use href="#wave"></use></svg>OpenHelp</a>
     <a href="https://github.com/Sricharan07/openhelp/blob/main/LICENSE">Apache 2.0</a>
-    <a href="https://github.com/Sricharan07/openhelp/issues">Report an issue <svg aria-hidden="true"><use href="/assets/icons.svg#external"></use></svg></a>
+    <a href="https://github.com/Sricharan07/openhelp">Source code <svg aria-hidden="true"><use href="#external"></use></svg></a>
   </footer>
 </body>
 </html>
